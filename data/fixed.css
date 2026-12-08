@@ -1,0 +1,15 @@
+/* ==========================================================================
+   Base layer for Rusty's own palettes (every mode except "XFCE theme").
+   Loaded above the GTK theme and ~/.config/gtk-4.0/gtk.css, so a dark theme
+   can't paint panes, bars or text that Rusty doesn't style one by one.
+   Element and universal selectors only: every rule in style.css (and the
+   Aero and Blocks sheets) is more specific and still wins.
+   ========================================================================== */
+* { color: inherit; background-image: none; }
+window, tooltip { background-color: @@bg@@; color: @@fg@@; }
+box, viewport, stack, scrolledwindow, overlay, paned, revealer, frame, grid,
+centerbox, windowhandle, listview, gridview, columnview, list, row, cell,
+flowbox, flowboxchild, label, image, picture {
+  background-color: transparent;
+}
+selection { background-color: alpha(@rusty_accent, 0.35); }

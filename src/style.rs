@@ -1,5 +1,5 @@
 //! Flat, tile-based styling. The CSS lives in `data/style.css` (plus
-//! `data/aero.css` or `data/blocks.css` for Aero and Blocks mode); `@@name@@` tokens are filled from the
+//! `data/fixed.css` for every mode but System, and `data/aero.css` or `data/blocks.css` for Aero and Blocks mode); `@@name@@` tokens are filled from the
 //! mode's palette at runtime so the accent colour and mode change live.
 
 use crate::settings::{Accent, Mode};
@@ -9,6 +9,7 @@ use std::cell::Cell;
 const TEMPLATE: &str = include_str!("../data/style.css");
 const AERO: &str = include_str!("../data/aero.css");
 const BLOCKS: &str = include_str!("../data/blocks.css");
+const FIXED: &str = include_str!("../data/fixed.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
     ("Cobalt", "#1f6fd1"),
@@ -103,9 +104,11 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Accent::Hex(h) => h.as_str(), // validated when the settings were read
     };
     let css = match mode {
-        Mode::Aero => format!("{TEMPLATE}\n{AERO}"),
-        Mode::Blocks => format!("{TEMPLATE}\n{BLOCKS}"),
-        _ => TEMPLATE.to_string(),
+        // The XFCE theme mode is meant to look like the theme: no base layer.
+        Mode::System => TEMPLATE.to_string(),
+        Mode::Aero => format!("{TEMPLATE}\n{FIXED}\n{AERO}"),
+        Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),
+        Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
         .replace("@@bg@@", p.bg)
