@@ -66,6 +66,8 @@ pub struct Win {
     btn_search: gtk::ToggleButton,
     btn_tiles: gtk::ToggleButton,
     btn_list: gtk::ToggleButton,
+    /// Toolbar sort buttons with their direction arrow.
+    sort_buttons: Vec<(SortKey, gtk::ToggleButton, gtk::Image)>,
     store: gio::ListStore,
     filter: gtk::CustomFilter,
     selection: gtk::MultiSelection,
@@ -133,6 +135,7 @@ impl Win {
         win.install_view_shortcuts();
         win.connect_signals();
         win.apply_view(view);
+        win.update_sort_buttons();
         win.build_pane();
         win.navigate(folder, false, select.map(Select::one).unwrap_or_else(Select::none));
         win
@@ -160,6 +163,26 @@ impl Win {
             b.add_css_class("nav");
             hb.pack_start(&b);
         }
+
+        // Sort buttons: the first click sorts descending, clicking the
+        // active one again flips the direction.
+        let sort_box = gtk::Box::builder().valign(gtk::Align::Center).margin_start(10).build();
+        sort_box.add_css_class("sortbar");
+        let mut sort_buttons = Vec::new();
+        for key in SortKey::TOOLBAR {
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            content.append(&gtk::Label::new(Some(key.short_label())));
+            let arrow = gtk::Image::from_icon_name("pan-down-symbolic");
+            arrow.set_visible(false);
+            content.append(&arrow);
+            let b = gtk::ToggleButton::builder().child(&content).valign(gtk::Align::Center).build();
+            b.add_css_class("sort");
+            let a = app.clone();
+            b.connect_clicked(move |_| actions::sort_by(&a, key));
+            sort_box.append(&b);
+            sort_buttons.push((key, b, arrow));
+        }
+        hb.pack_start(&sort_box);
 
         let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").build();
         more.set_menu_model(Some(&menus::main_menu()));
@@ -307,6 +330,7 @@ impl Win {
             btn_search,
             btn_tiles,
             btn_list,
+            sort_buttons,
             store,
             filter,
             selection,
@@ -764,6 +788,30 @@ impl Win {
         let items = (0..self.store.n_items()).filter_map(|i| self.store.item(i).as_ref().and_then(item_of)).collect();
         let keep = self.selected_names();
         self.set_items(items, &keep);
+        self.update_sort_buttons();
+    }
+
+    /// Highlight the active sort button and point its arrow the right way.
+    fn update_sort_buttons(&self) {
+        let (cur, rev) = {
+            let sh = shared();
+            let s = sh.settings.borrow();
+            (s.sort, s.sort_reverse)
+        };
+        for (key, b, arrow) in &self.sort_buttons {
+            let on = *key == cur;
+            b.set_active(on);
+            arrow.set_visible(on);
+            arrow.set_icon_name(Some(if rev { "pan-down-symbolic" } else { "pan-up-symbolic" }));
+            let name = key.short_label().to_lowercase();
+            b.set_tooltip_text(Some(&if !on {
+                format!("Sort by {name}")
+            } else if rev {
+                format!("Sorted by {name}, descending (click for ascending)")
+            } else {
+                format!("Sorted by {name}, ascending (click for descending)")
+            }));
+        }
     }
 
     // ------------------------------------------------------------ view helpers

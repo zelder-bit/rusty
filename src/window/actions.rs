@@ -442,6 +442,30 @@ fn settings_action(
     app.add_action(&a);
 }
 
+/// Toolbar sort button: a new key starts descending, the active key flips.
+/// Keeps the menu's `app.sort` / `app.sort-reverse` states in step.
+pub(super) fn sort_by(app: &gtk::Application, key: SortKey) {
+    let rev = {
+        let sh = shared();
+        let mut s = sh.settings.borrow_mut();
+        let rev = if s.sort == key { !s.sort_reverse } else { true };
+        s.sort = key;
+        s.sort_reverse = rev;
+        s.save();
+        rev
+    };
+    let set = |name: &str, v: glib::Variant| {
+        if let Some(a) = app.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+            a.set_state(&v);
+        }
+    };
+    set("sort", key.id().to_variant());
+    set("sort-reverse", rev.to_variant());
+    for w in all_windows() {
+        w.resort();
+    }
+}
+
 pub fn register_app_actions(app: &gtk::Application) {
     let about = gio::SimpleAction::new("about", None);
     let a = app.clone();

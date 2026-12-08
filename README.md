@@ -17,7 +17,7 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 - **Filter as you type** in the current folder
 - **File operations**: open, open with, new folder, rename, cut/copy/paste (clipboard compatible with Thunar), drag and drop, move to Trash, restore, delete, empty Trash, open terminal here, copy path
 - **Compress** to .zip or .tar.gz and **Extract Here** for .zip, .tar, .tar.gz (built in, no extra tools needed)
-- Sort by name (natural order), date, size or type; show/hide hidden files
+- Sort by name (natural order), date, size or type from the toolbar buttons (first click sorts descending, click again for ascending) or the menu; show/hide hidden files
 - Live refresh when the folder changes
 - **Personalize**: accent colour (or the XFCE theme's own), XFCE theme / Light / Dark / **Aero** (glossy sky-and-glass look) and **Blocks** (chunky voxel blocks, earthy textures and a pixel font) modes, XFCE or built-in title bar
 

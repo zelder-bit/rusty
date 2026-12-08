@@ -109,6 +109,19 @@ impl SortKey {
         Self::ALL.into_iter().find(|k| k.id() == id).unwrap_or_default()
     }
 
+    /// Order of the sort buttons in the toolbar.
+    pub const TOOLBAR: [SortKey; 4] = [SortKey::Name, SortKey::Modified, SortKey::Type, SortKey::Size];
+
+    /// Short caption for the toolbar sort button.
+    pub fn short_label(self) -> &'static str {
+        match self {
+            SortKey::Name => "Name",
+            SortKey::Modified => "Date modified",
+            SortKey::Size => "Size",
+            SortKey::Type => "Type",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             SortKey::Name => "Sort by Name",
