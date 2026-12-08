@@ -9,10 +9,10 @@
 @define-color aero_glass_hi rgba(255,255,255,0.85);
 @define-color aero_glass_lo rgba(205,232,250,0.55);
 @define-color aero_edge rgba(70,130,180,0.45);
-@define-color aero_text #10314a;
+@define-color aero_text @@fg@@;
 
 /* Sky backdrop with soft aurora swooshes and a green hill glow */
-window.slate {
+window.rusty {
   color: @aero_text;
   background-color: @aero_sky_bottom;
   background-image:
@@ -23,47 +23,47 @@ window.slate {
 }
 
 /* Glass toolbar */
-window.slate headerbar {
+window.rusty headerbar {
   background-image: linear-gradient(to bottom,
       rgba(255,255,255,0.92) 0%, rgba(232,246,255,0.75) 48%,
       rgba(196,228,248,0.70) 52%, rgba(214,238,252,0.80) 100%);
   border-bottom: 1px solid @aero_edge;
   box-shadow: inset 0 -1px rgba(255,255,255,0.8);
 }
-window.slate headerbar button {
+window.rusty headerbar button {
   border-radius: 5px;
   color: @aero_text;
 }
-window.slate headerbar button:hover {
+window.rusty headerbar button:hover {
   background-image: linear-gradient(to bottom, #f4fbff, #d8effd 49%, #bfe3fa 50%, #d6f0ff);
-  box-shadow: inset 0 0 0 1px rgba(60,140,200,0.55), 0 0 6px rgba(90,190,255,0.6);
+  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.55), 0 0 6px alpha(@rusty_accent, 0.6);
 }
-window.slate headerbar button:checked {
-  background-image: linear-gradient(to bottom, #d9f1ff, #9fd6f7 49%, #79c2ee 50%, #a5ddfb);
+window.rusty headerbar button:checked {
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.85), mix(@rusty_accent, white, 0.6) 49%, mix(@rusty_accent, white, 0.45) 50%, mix(@rusty_accent, white, 0.65));
   color: @aero_text;
-  box-shadow: inset 0 1px 2px rgba(0,60,110,0.35), inset 0 0 0 1px rgba(40,110,170,0.6);
+  box-shadow: inset 0 1px 2px alpha(shade(@rusty_accent, 0.5), 0.35), inset 0 0 0 1px alpha(shade(@rusty_accent, 0.8), 0.6);
 }
-window.slate headerbar button:checked .persona-dot { background-color: @slate_accent; }
+window.rusty headerbar button:checked .persona-dot { background-color: @rusty_accent; }
 
 /* Glossy orb navigation buttons */
-window.slate headerbar button.nav {
-  border: 1px solid #2d6fa3;
+window.rusty headerbar button.nav {
+  border: 1px solid shade(@rusty_accent, 0.75);
   border-radius: 999px;
   color: white;
   background-image:
-    radial-gradient(circle at 50% 120%, rgba(120,220,255,0.9), transparent 60%),
-    linear-gradient(to bottom, #7cc3f0 0%, #3a8fd0 48%, #1f6fb3 52%, #2a86c8 100%);
+    radial-gradient(circle at 50% 120%, alpha(mix(@rusty_accent, white, 0.5), 0.9), transparent 60%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.45) 0%, @rusty_accent 48%, shade(@rusty_accent, 0.82) 52%, shade(@rusty_accent, 0.95) 100%);
   box-shadow: inset 0 1px rgba(255,255,255,0.7), 0 1px 3px rgba(0,40,80,0.35);
   min-width: 30px; min-height: 30px;
 }
-window.slate headerbar button.nav:hover {
-  border-color: #1e5d8f;
+window.rusty headerbar button.nav:hover {
+  border-color: shade(@rusty_accent, 0.65);
   background-image:
-    radial-gradient(circle at 50% 120%, rgba(150,240,255,1), transparent 65%),
-    linear-gradient(to bottom, #9ad6fb 0%, #4ea4e2 48%, #2a80c6 52%, #3e9ada 100%);
-  box-shadow: inset 0 1px rgba(255,255,255,0.8), 0 0 8px rgba(80,200,255,0.8);
+    radial-gradient(circle at 50% 120%, mix(@rusty_accent, white, 0.6), transparent 65%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.55) 0%, mix(@rusty_accent, white, 0.15) 48%, @rusty_accent 52%, mix(@rusty_accent, white, 0.1) 100%);
+  box-shadow: inset 0 1px rgba(255,255,255,0.8), 0 0 8px alpha(@rusty_accent, 0.8);
 }
-window.slate headerbar button.nav:disabled {
+window.rusty headerbar button.nav:disabled {
   border-color: rgba(60,100,140,0.35);
   background-image: linear-gradient(to bottom, #e9f3fa, #cfe0ec 49%, #c2d6e6 50%, #d4e4ef);
   color: rgba(16,49,74,0.35);
@@ -71,36 +71,36 @@ window.slate headerbar button.nav:disabled {
 }
 
 /* Frosted-glass navigation pane */
-window.slate .pane {
+window.rusty .pane {
   background-color: transparent;
   background-image: linear-gradient(to bottom, rgba(255,255,255,0.72), rgba(222,241,253,0.55));
   border-right: 1px solid rgba(255,255,255,0.9);
   box-shadow: inset -1px 0 rgba(70,130,180,0.25);
 }
-window.slate .pane-section { color: #3d6d8f; }
-window.slate .pane button { border-radius: 4px; color: @aero_text; }
-window.slate .pane button:hover {
+window.rusty .pane-section { color: @@fg_dim@@; }
+window.rusty .pane button { border-radius: 4px; color: @aero_text; }
+window.rusty .pane button:hover {
   background-image: linear-gradient(to bottom, rgba(240,250,255,0.95), rgba(205,235,252,0.9));
-  box-shadow: inset 0 0 0 1px rgba(110,180,225,0.7);
+  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.45);
 }
-window.slate .pane button.active {
+window.rusty .pane button.active {
   color: @aero_text;
   background-color: transparent;
-  background-image: linear-gradient(to bottom, #e6f6ff, #c4e7fb 50%, #b0ddf8 51%, #cdeeff);
-  box-shadow: inset 0 0 0 1px rgba(60,140,200,0.75), 0 0 5px rgba(100,200,255,0.5);
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.9), mix(@rusty_accent, white, 0.75) 50%, mix(@rusty_accent, white, 0.68) 51%, mix(@rusty_accent, white, 0.82));
+  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.75), 0 0 5px alpha(@rusty_accent, 0.5);
 }
-window.slate .pane-icon {
+window.rusty .pane-icon {
   border-radius: 5px;
   background-image: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0.1) 50%, transparent 51%);
   box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15);
 }
-window.slate .pane button.active .pane-icon { background-color: @slate_accent; }
+window.rusty .pane button.active .pane-icon { background-color: @rusty_accent; }
 
 /* Headings get a subtle engraved glow */
-window.slate .heading { color: #0d3b5e; text-shadow: 0 1px rgba(255,255,255,0.9); }
-window.slate .crumbs button { border-radius: 3px; color: #3d6d8f; }
-window.slate .crumbs button.current { color: @aero_text; }
-window.slate .crumbs entry, window.slate .searchbar entry {
+window.rusty .heading { color: #0d3b5e; text-shadow: 0 1px rgba(255,255,255,0.9); }
+window.rusty .crumbs button { border-radius: 3px; color: @@fg_dim@@; }
+window.rusty .crumbs button.current { color: @aero_text; }
+window.rusty .crumbs entry, window.rusty .searchbar entry {
   border-radius: 4px;
   background-color: rgba(255,255,255,0.9);
   border: 1px solid rgba(90,140,180,0.6);
@@ -108,92 +108,92 @@ window.slate .crumbs entry, window.slate .searchbar entry {
 }
 
 /* Glossy rounded tiles */
-window.slate .tile {
+window.rusty .tile {
   border-radius: 7px;
   background-image:
     linear-gradient(to bottom, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.12) 48%, transparent 49%),
     radial-gradient(ellipse 80% 45% at 50% 105%, rgba(255,255,255,0.35), transparent);
   box-shadow: inset 0 0 0 1px rgba(0,0,0,0.18), inset 0 1px rgba(255,255,255,0.7), 0 2px 4px rgba(0,50,90,0.25);
 }
-window.slate gridview.tiles > child { border-radius: 9px; }
-window.slate gridview.tiles > child:hover .tile {
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.8), 0 0 10px rgba(80,200,255,0.85);
+window.rusty gridview.tiles > child { border-radius: 9px; }
+window.rusty gridview.tiles > child:hover .tile {
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.8), 0 0 10px alpha(@rusty_accent, 0.85);
 }
-window.slate gridview.tiles > child:selected .tile {
-  box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 2px #39a7ea, 0 0 12px rgba(57,167,234,0.9);
+window.rusty gridview.tiles > child:selected .tile {
+  box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 2px @rusty_accent, 0 0 12px alpha(@rusty_accent, 0.9);
 }
-window.slate .tile .tile-name { text-shadow: 0 1px 2px rgba(0,0,0,0.55); }
-window.slate .tile .tile-name.on-image {
+window.rusty .tile .tile-name { text-shadow: 0 1px 2px rgba(0,0,0,0.55); }
+window.rusty .tile .tile-name.on-image {
   background-image: linear-gradient(to bottom, rgba(0,30,60,0.25), rgba(0,30,60,0.7));
   background-color: transparent;
 }
 
 /* Details list: Explorer-style soft blue selection */
-window.slate columnview.details > listview > row { border-radius: 3px; }
-window.slate columnview.details > listview > row:hover {
+window.rusty columnview.details > listview > row { border-radius: 3px; }
+window.rusty columnview.details > listview > row:hover {
   background-image: linear-gradient(to bottom, rgba(245,251,255,0.95), rgba(222,240,252,0.95));
-  box-shadow: inset 0 0 0 1px rgba(150,205,240,0.9);
+  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.4);
 }
-window.slate columnview.details > listview > row:selected {
+window.rusty columnview.details > listview > row:selected {
   color: @aero_text;
   background-color: transparent;
-  background-image: linear-gradient(to bottom, #e3f4ff, #c3e6fc);
-  box-shadow: inset 0 0 0 1px #7dc2ec;
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.88), mix(@rusty_accent, white, 0.74));
+  box-shadow: inset 0 0 0 1px mix(@rusty_accent, white, 0.45);
 }
-window.slate columnview.details > listview > row:selected image { color: white; }
-window.slate columnview.details > listview > row:selected .dim { color: #3d6d8f; }
-window.slate .square-icon {
+window.rusty columnview.details > listview > row:selected image { color: white; }
+window.rusty columnview.details > listview > row:selected .dim { color: @@fg_dim@@; }
+window.rusty .square-icon {
   border-radius: 4px;
   background-image: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0.1) 50%, transparent 51%);
 }
 
 /* Status bar and banner as glass strips */
-window.slate .statusbar {
-  color: #3d6d8f;
+window.rusty .statusbar {
+  color: @@fg_dim@@;
   background-image: linear-gradient(to bottom, rgba(255,255,255,0.65), rgba(214,236,250,0.75));
   border-top: 1px solid rgba(255,255,255,0.9);
   box-shadow: inset 0 1px rgba(70,130,180,0.3);
 }
-window.slate .banner {
+window.rusty .banner {
   background-image: linear-gradient(to bottom, rgba(255,255,255,0.35), transparent 50%);
   text-shadow: 0 1px 1px rgba(0,0,0,0.35);
 }
 
 /* Menus and popovers: light glass */
-window.slate popover > contents, window.slate-dialog {
+window.rusty popover > contents, window.rusty-dialog {
   border-radius: 6px;
   background-image: linear-gradient(to bottom, #fbfdff, #e9f4fc);
-  border: 1px solid rgba(70,130,180,0.55);
+  border: 1px solid @@border@@;
   color: @aero_text;
 }
-window.slate popover.menu modelbutton:hover, window.slate popover.menu modelbutton:selected {
+window.rusty popover.menu modelbutton:hover, window.rusty popover.menu modelbutton:selected {
   color: @aero_text;
   background-color: transparent;
-  background-image: linear-gradient(to bottom, #eef8ff, #cbe9fc);
-  box-shadow: inset 0 0 0 1px #8ccbf0;
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.92), mix(@rusty_accent, white, 0.76));
+  box-shadow: inset 0 0 0 1px mix(@rusty_accent, white, 0.5);
   border-radius: 3px;
 }
-window.slate-dialog {
+window.rusty-dialog {
   border-top: none;
-  background-image: linear-gradient(to bottom, #d6efff 0px, #ffffff 70px, #f2f9ff);
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.82) 0px, #ffffff 70px, #f2f9ff);
 }
-window.slate-dialog .dialog-title { color: #0d3b5e; }
-window.slate-dialog button {
+window.rusty-dialog .dialog-title { color: #0d3b5e; }
+window.rusty-dialog button {
   border-radius: 4px;
   border: 1px solid #7a9cb8;
   background-image: linear-gradient(to bottom, #fdfeff, #e8eef4 49%, #d9e3ec 50%, #ecf2f7);
 }
-window.slate-dialog button:hover { border-color: #3c99d8; box-shadow: 0 0 5px rgba(80,190,255,0.7); }
-window.slate-dialog button.suggested {
+window.rusty-dialog button:hover { border-color: @rusty_accent; box-shadow: 0 0 5px alpha(@rusty_accent, 0.7); }
+window.rusty-dialog button.suggested {
   color: white;
-  border-color: #1f6aa5;
-  background-image: linear-gradient(to bottom, #78c0f0, #3a8fd0 49%, #2170b3 50%, #3c97d6);
+  border-color: shade(@rusty_accent, 0.75);
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.45), @rusty_accent 49%, shade(@rusty_accent, 0.85) 50%, mix(@rusty_accent, white, 0.1));
 }
-window.slate-dialog button.destructive {
+window.rusty-dialog button.destructive {
   color: white;
   border-color: #8f1d1d;
   background-image: linear-gradient(to bottom, #f19a8f, #d84a3c 49%, #bb2f22 50%, #d4493b);
 }
-window.slate .swatch { border-radius: 4px; }
-window.slate .settings-box togglebutton { border-radius: 4px; }
-window.slate scrollbar slider { border-radius: 6px; background-image: linear-gradient(to right, #d8edfa, #a9d3ef); }
+window.rusty .swatch { border-radius: 4px; }
+window.rusty .settings-box togglebutton { border-radius: 4px; }
+window.rusty scrollbar slider { border-radius: 6px; background-image: linear-gradient(to right, #d8edfa, #a9d3ef); }

@@ -53,6 +53,8 @@ cd rusty
 System-wide: `sudo PREFIX=/usr/local ./install.sh`. Remove with `./install.sh --uninstall` (puts Thunar back as default).
 Trash and network locations need `gvfs`, which XFCE normally already has.
 
+Once installed, `rusty --set-default` and `rusty --unset-default` switch the default file manager without reinstalling, and `rusty --version` prints the version.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

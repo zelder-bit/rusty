@@ -1,8 +1,10 @@
-//! Flat, tile-based styling. The CSS template lives in `data/style.css`;
-//! `@@name@@` tokens are filled from the palette below at runtime so the
-//! accent colour and light/dark mode can change live.
+//! Flat, tile-based styling. The CSS lives in `data/style.css` (plus
+//! `data/aero.css` for Aero mode); `@@name@@` tokens are filled from the
+//! mode's palette at runtime so the accent colour and mode change live.
 
-use gtk::{gdk, CssProvider};
+use crate::settings::{Accent, Mode};
+use gtk::{CssProvider, gdk};
+use std::cell::Cell;
 
 const TEMPLATE: &str = include_str!("../data/style.css");
 const AERO: &str = include_str!("../data/aero.css");
@@ -28,98 +30,113 @@ struct Palette {
     surface: &'static str,
     hover: &'static str,
     border: &'static str,
+    /// Accent used when the user picked "Theme" as accent.
+    theme_accent: &'static str,
 }
 
-const LIGHT: Palette = Palette {
-    bg: "#f4f4f4",
-    fg: "#1d1d1d",
-    fg_dim: "#6b6b6b",
-    pane_bg: "#e8e8e8",
-    surface: "#ffffff",
-    hover: "rgba(0,0,0,0.06)",
-    border: "rgba(0,0,0,0.10)",
-};
+impl Mode {
+    fn palette(self) -> Palette {
+        match self {
+            // Standard named colours every GTK theme defines, so this follows
+            // whatever theme XFCE has selected (via XSettings).
+            Mode::System => Palette {
+                bg: "@theme_bg_color",
+                fg: "@theme_fg_color",
+                fg_dim: "alpha(@theme_fg_color, 0.6)",
+                pane_bg: "shade(@theme_bg_color, 0.94)",
+                surface: "@theme_base_color",
+                hover: "alpha(@theme_fg_color, 0.07)",
+                border: "alpha(@theme_fg_color, 0.12)",
+                theme_accent: "@theme_selected_bg_color",
+            },
+            Mode::Light => Palette {
+                bg: "#f4f4f4",
+                fg: "#1d1d1d",
+                fg_dim: "#6b6b6b",
+                pane_bg: "#e8e8e8",
+                surface: "#ffffff",
+                hover: "rgba(0,0,0,0.06)",
+                border: "rgba(0,0,0,0.10)",
+                theme_accent: "@theme_selected_bg_color",
+            },
+            Mode::Dark => Palette {
+                bg: "#1a1a1a",
+                fg: "#f2f2f2",
+                fg_dim: "#9a9a9a",
+                pane_bg: "#111111",
+                surface: "#242424",
+                hover: "rgba(255,255,255,0.07)",
+                border: "rgba(255,255,255,0.10)",
+                theme_accent: "@theme_selected_bg_color",
+            },
+            // Glossy sky-and-glass; data/aero.css layers the gloss on top.
+            Mode::Aero => Palette {
+                bg: "#eef8ff",
+                fg: "#10314a",
+                fg_dim: "#4f7591",
+                pane_bg: "rgba(255,255,255,0.6)",
+                surface: "#ffffff",
+                hover: "rgba(80,170,230,0.12)",
+                border: "rgba(70,130,180,0.35)",
+                theme_accent: "#2a8fd6",
+            },
+        }
+    }
+}
 
-const DARK: Palette = Palette {
-    bg: "#1a1a1a",
-    fg: "#f2f2f2",
-    fg_dim: "#9a9a9a",
-    pane_bg: "#111111",
-    surface: "#242424",
-    hover: "rgba(255,255,255,0.07)",
-    border: "rgba(255,255,255,0.10)",
-};
-
-/// Follows whatever GTK theme XFCE has selected (via XSettings): these are
-/// the standard named colours every GTK theme defines.
-const SYSTEM: Palette = Palette {
-    bg: "@theme_bg_color",
-    fg: "@theme_fg_color",
-    fg_dim: "alpha(@theme_fg_color, 0.6)",
-    pane_bg: "shade(@theme_bg_color, 0.94)",
-    surface: "@theme_base_color",
-    hover: "alpha(@theme_fg_color, 0.07)",
-    border: "alpha(@theme_fg_color, 0.12)",
-};
-
-/// Glossy sky-and-glass mode; data/aero.css layers the gloss on top.
-const AERO_PALETTE: Palette = Palette {
-    bg: "#eef8ff",
-    fg: "#10314a",
-    fg_dim: "#4f7591",
-    pane_bg: "rgba(255,255,255,0.6)",
-    surface: "#ffffff",
-    hover: "rgba(80,170,230,0.12)",
-    border: "rgba(70,130,180,0.35)",
-};
-
-pub const MODES: &[(&str, &str)] = &[("XFCE theme", "system"), ("Light", "light"), ("Dark", "dark"), ("Aero", "aero")];
-
-pub fn build_css(accent: &str, mode: &str) -> String {
-    let p = match mode {
-        "aero" => &AERO_PALETTE,
-        "dark" => &DARK,
-        "light" => &LIGHT,
-        _ => &SYSTEM,
+pub fn build_css(accent: &Accent, mode: Mode) -> String {
+    let p = mode.palette();
+    let accent = match accent {
+        Accent::Theme => p.theme_accent,
+        Accent::Hex(h) => h.as_str(), // validated when the settings were read
     };
-    // "theme" = the GTK theme's selection colour; otherwise a hex colour.
-    let accent = if accent == "theme" && mode == "aero" {
-        "#2a8fd6"
-    } else if accent == "theme" {
-        "@theme_selected_bg_color"
-    } else if accent.starts_with('#') && accent.len() <= 9 && accent[1..].chars().all(|c| c.is_ascii_hexdigit()) {
-        accent
-    } else {
-        ACCENTS[0].1
-    };
-    let css = TEMPLATE
-        .replace("@@accent@@", accent)
+    let css = if mode == Mode::Aero { format!("{TEMPLATE}\n{AERO}") } else { TEMPLATE.to_string() };
+    css.replace("@@accent@@", accent)
         .replace("@@bg@@", p.bg)
         .replace("@@fg_dim@@", p.fg_dim)
         .replace("@@fg@@", p.fg)
         .replace("@@pane_bg@@", p.pane_bg)
         .replace("@@surface@@", p.surface)
         .replace("@@hover@@", p.hover)
-        .replace("@@border@@", p.border);
-    if mode == "aero" { css + AERO } else { css }
+        .replace("@@border@@", p.border)
 }
 
-pub fn apply(provider: &CssProvider, accent: &str, mode: &str) {
+thread_local! {
+    /// GTK's prefer-dark value before Rusty touched it, restored in System mode.
+    static ORIGINAL_PREFER_DARK: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub fn apply(provider: &CssProvider, accent: &Accent, mode: Mode) {
     #[allow(deprecated)]
     provider.load_from_data(&build_css(accent, mode));
     if let Some(s) = gtk::Settings::default() {
-        // In "system" mode leave the XFCE theme's own light/dark choice alone.
-        s.set_gtk_application_prefer_dark_theme(mode == "dark");
+        let original = ORIGINAL_PREFER_DARK.with(|o| {
+            let v = o.get().unwrap_or_else(|| s.is_gtk_application_prefer_dark_theme());
+            o.set(Some(v));
+            v
+        });
+        s.set_gtk_application_prefer_dark_theme(mode.prefer_dark().unwrap_or(original));
     }
 }
 
 pub fn install(provider: &CssProvider) {
     if let Some(display) = gdk::Display::default() {
         #[allow(deprecated)]
-        gtk::style_context_add_provider_for_display(
-            &display,
-            provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
+        gtk::style_context_add_provider_for_display(&display, provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_tokens_left() {
+        for mode in Mode::ALL {
+            for accent in [Accent::Theme, Accent::Hex("#c62845".into())] {
+                let css = build_css(&accent, mode);
+                assert!(!css.contains("@@"), "{mode:?} left a token");
+            }
+        }
     }
 }

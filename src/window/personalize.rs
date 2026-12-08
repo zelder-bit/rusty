@@ -1,0 +1,118 @@
+//! The Personalize popover: accent colour, mode, title bar, default app.
+
+use super::*;
+use crate::integration;
+use crate::settings::{Accent, Mode};
+use crate::style::ACCENTS;
+
+/// A tiny 2x2 tile glyph in the accent colour for the Personalize button.
+pub(super) fn glyph() -> gtk::Grid {
+    let g = gtk::Grid::builder()
+        .row_spacing(2)
+        .column_spacing(2)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    for (i, dim) in [false, true, true, false].into_iter().enumerate() {
+        let d = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        d.add_css_class("persona-dot");
+        if dim {
+            d.add_css_class("alt");
+        }
+        g.attach(&d, (i % 2) as i32, (i / 2) as i32, 1, 1);
+    }
+    g
+}
+
+impl Win {
+    pub(super) fn personalize_popover(&self, weak: &Weak<Win>) -> gtk::Popover {
+        let pop = gtk::Popover::new();
+        let bx = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        bx.add_css_class("settings-box");
+        let t = gtk::Label::builder().label("Personalize").xalign(0.0).build();
+        t.add_css_class("settings-title");
+        bx.append(&t);
+
+        bx.append(&gtk::Label::builder().label("Accent colour").xalign(0.0).build());
+        let grid = gtk::Grid::builder().column_spacing(4).row_spacing(4).build();
+        let choices = std::iter::once(("Theme", Accent::Theme))
+            .chain(ACCENTS.iter().map(|&(name, hex)| (name, Accent::Hex(hex.into()))));
+        for (i, (name, accent)) in choices.enumerate() {
+            let b = gtk::Button::builder().tooltip_text(name).build();
+            b.add_css_class("swatch");
+            b.add_css_class(&format!("swatch-{}", name.to_lowercase()));
+            if accent == Accent::Theme {
+                b.set_tooltip_text(Some("Use the XFCE theme's selection colour"));
+            }
+            self.swatches.borrow_mut().push((b.clone(), accent.clone()));
+            b.connect_clicked(move |_| {
+                crate::set_accent(accent.clone());
+                for w in all_windows() {
+                    w.mark_swatches();
+                }
+            });
+            grid.attach(&b, (i % 6) as i32, (i / 6) as i32, 1, 1);
+        }
+        bx.append(&grid);
+
+        bx.append(&gtk::Label::builder().label("Mode").xalign(0.0).margin_top(6).build());
+        let row = gtk::Box::builder().homogeneous(true).build();
+        let current = shared().settings.borrow().mode;
+        let mut group: Option<gtk::ToggleButton> = None;
+        for mode in Mode::ALL {
+            let t = gtk::ToggleButton::with_label(mode.label());
+            t.set_group(group.as_ref());
+            group.get_or_insert_with(|| t.clone());
+            t.set_active(current == mode);
+            t.connect_toggled(move |b| {
+                if b.is_active() {
+                    crate::set_mode(mode);
+                }
+            });
+            row.append(&t);
+        }
+        bx.append(&row);
+
+        let tb = gtk::CheckButton::builder()
+            .label("Use XFCE window title bar (new windows)")
+            .active(shared().settings.borrow().system_titlebar)
+            .margin_top(6)
+            .build();
+        tb.connect_toggled(|c| {
+            let sh = shared();
+            sh.settings.borrow_mut().system_titlebar = c.is_active();
+            sh.settings.borrow().save();
+        });
+        bx.append(&tb);
+
+        let def = gtk::Button::builder().label("Make Rusty my default file manager").margin_top(10).build();
+        def.connect_clicked(glib::clone!(#[strong] weak, move |_| {
+            let Some(s) = weak.upgrade() else { return };
+            let problems = integration::make_default();
+            if problems.is_empty() {
+                s.show_banner("Rusty is now your default file manager", false);
+            } else {
+                s.show_banner(&format!("Couldn't fully set default: {}", problems.join("; ")), true);
+            }
+        }));
+        bx.append(&def);
+        pop.set_child(Some(&bx));
+        pop.connect_show(glib::clone!(#[strong] weak, move |_| {
+            if let Some(s) = weak.upgrade() {
+                s.mark_swatches();
+            }
+        }));
+        pop
+    }
+
+    fn mark_swatches(&self) {
+        let accent = shared().settings.borrow().accent.clone();
+        for (b, a) in self.swatches.borrow().iter() {
+            if *a == accent {
+                b.add_css_class("chosen");
+            } else {
+                b.remove_css_class("chosen");
+            }
+        }
+    }
+}

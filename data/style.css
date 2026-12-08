@@ -1,21 +1,21 @@
-@define-color slate_accent @@accent@@;
+@define-color rusty_accent @@accent@@;
 
-window.slate, window.slate-dialog {
+window.rusty, window.rusty-dialog {
   background-color: @@bg@@;
   color: @@fg@@;
 }
 
-window.slate * { border-radius: 0; }
+window.rusty * { border-radius: 0; }
 
 /* ---------- header bar ---------- */
-window.slate headerbar {
+window.rusty headerbar {
   background: @@bg@@;
   box-shadow: none;
   border: none;
   min-height: 44px;
   padding: 0 6px;
 }
-window.slate headerbar button {
+window.rusty headerbar button {
   background: transparent;
   border: none;
   box-shadow: none;
@@ -23,20 +23,20 @@ window.slate headerbar button {
   min-width: 34px;
   min-height: 34px;
 }
-window.slate headerbar button:hover { background: @@hover@@; }
-window.slate headerbar button:checked { background: @slate_accent; color: white; }
-window.slate headerbar button:disabled { color: @@fg_dim@@; opacity: 0.45; }
+window.rusty headerbar button:hover { background: @@hover@@; }
+window.rusty headerbar button:checked { background: @rusty_accent; color: white; }
+window.rusty headerbar button:disabled { color: @@fg_dim@@; opacity: 0.45; }
 
 /* Round outlined navigation buttons */
-window.slate headerbar button.nav {
+window.rusty headerbar button.nav {
   border-radius: 999px;
   border: 2px solid @@fg@@;
   min-width: 28px; min-height: 28px;
   padding: 0;
   margin: 0 3px;
 }
-window.slate headerbar button.nav:hover { background: @slate_accent; border-color: @slate_accent; color: white; }
-window.slate headerbar button.nav:disabled { border-color: @@fg_dim@@; }
+window.rusty headerbar button.nav:hover { background: @rusty_accent; border-color: @rusty_accent; color: white; }
+window.rusty headerbar button.nav:disabled { border-color: @@fg_dim@@; }
 
 /* ---------- navigation pane ---------- */
 .pane {
@@ -65,8 +65,8 @@ window.slate headerbar button.nav:disabled { border-color: @@fg_dim@@; }
   color: @@fg@@;
 }
 .pane button:hover { background: @@hover@@; }
-.pane button.active { background: @slate_accent; color: white; font-weight: 600; }
-.pane-icon { background-color: @slate_accent; }
+.pane button.active { background: @rusty_accent; color: white; font-weight: 600; }
+.pane-icon { background-color: @rusty_accent; }
 .pane-icon image { color: white; }
 .pane button.active .pane-icon { background-color: rgba(255,255,255,0.22); }
 .pane button button { padding: 0 4px; margin: 0; min-height: 0; color: inherit; }
@@ -84,10 +84,10 @@ window.slate headerbar button.nav:disabled { border-color: @@fg_dim@@; }
   padding: 2px 6px; color: @@fg_dim@@;
   font-size: 13px;
 }
-.crumbs button:hover { color: @slate_accent; }
+.crumbs button:hover { color: @rusty_accent; }
 .crumbs button.current { color: @@fg@@; font-weight: 600; }
 .crumbs .sep { color: @@fg_dim@@; }
-.crumbs entry, .searchbar entry, window.slate-dialog entry {
+.crumbs entry, .searchbar entry, window.rusty-dialog entry {
   background: @@surface@@;
   color: @@fg@@;
   border: 2px solid @@border@@;
@@ -95,8 +95,8 @@ window.slate headerbar button.nav:disabled { border-color: @@fg_dim@@; }
   box-shadow: none;
   min-height: 32px;
 }
-.crumbs entry:focus-within, .searchbar entry:focus-within, window.slate-dialog entry:focus-within {
-  border-color: @slate_accent;
+.crumbs entry:focus-within, .searchbar entry:focus-within, window.rusty-dialog entry:focus-within {
+  border-color: @rusty_accent;
   outline: none;
 }
 .searchbar { padding: 0 28px 10px 28px; }
@@ -118,7 +118,7 @@ gridview.tiles > child:focus-visible .tile { outline: 2px solid @@fg@@; outline-
   color: white;
   transition: all 120ms ease-out;
 }
-.tile.kind-folder { background-color: @slate_accent; }
+.tile.kind-folder { background-color: @rusty_accent; }
 .tile.kind-image { background-color: #2e9e4f; }
 .tile.kind-video { background-color: #c62845; }
 .tile.kind-audio { background-color: #e2561d; }
@@ -159,10 +159,10 @@ columnview.details header button {
 columnview.details > listview { background: transparent; }
 columnview.details > listview > row { padding: 3px 0; }
 columnview.details > listview > row:hover { background: @@hover@@; }
-columnview.details > listview > row:selected { background: @slate_accent; color: white; }
+columnview.details > listview > row:selected { background: @rusty_accent; color: white; }
 columnview.details > listview > row:selected image { color: white; }
 .square-icon { min-width: 28px; min-height: 28px; color: white; }
-.square-icon.kind-folder { background-color: @slate_accent; }
+.square-icon.kind-folder { background-color: @rusty_accent; }
 .square-icon.kind-image { background-color: #2e9e4f; }
 .square-icon.kind-video { background-color: #c62845; }
 .square-icon.kind-audio { background-color: #e2561d; }
@@ -184,7 +184,7 @@ columnview.details > listview > row:selected .dim { color: rgba(255,255,255,0.85
   padding: 6px 28px; border-top: 1px solid @@border@@;
 }
 .banner {
-  background: @slate_accent; color: white;
+  background: @rusty_accent; color: white;
   padding: 10px 18px; font-weight: 600;
 }
 .banner.error { background: #c62845; }
@@ -201,7 +201,7 @@ popover > contents {
 }
 popover > arrow { background: @@surface@@; }
 popover modelbutton { padding: 6px 18px; border-radius: 0; }
-popover modelbutton:hover { background: @slate_accent; color: white; }
+popover modelbutton:hover { background: @rusty_accent; color: white; }
 .swatch {
   min-width: 30px; min-height: 30px; padding: 0;
   border: none; box-shadow: none; border-radius: 0;
@@ -221,27 +221,27 @@ popover modelbutton:hover { background: @slate_accent; color: white; }
 .settings-title { font-size: 18px; font-weight: 300; padding: 4px 12px; }
 .settings-box { padding: 6px 12px 12px 12px; }
 .settings-box togglebutton, .settings-box checkbutton { border-radius: 0; }
-.settings-box togglebutton:checked { background: @slate_accent; color: white; }
+.settings-box togglebutton:checked { background: @rusty_accent; color: white; }
 
-window.slate-dialog { border-top: 6px solid @slate_accent; }
-window.slate-dialog .dialog-title { font-size: 26px; font-weight: 300; }
-window.slate-dialog .dialog-body { color: @@fg_dim@@; }
-window.slate-dialog button {
+window.rusty-dialog { border-top: 6px solid @rusty_accent; }
+window.rusty-dialog .dialog-title { font-size: 26px; font-weight: 300; }
+window.rusty-dialog .dialog-body { color: @@fg_dim@@; }
+window.rusty-dialog button {
   border-radius: 0; box-shadow: none;
   min-width: 96px; min-height: 32px;
   background: @@surface@@; color: @@fg@@;
   border: 2px solid @@border@@;
 }
-window.slate-dialog button.suggested { background: @slate_accent; border-color: @slate_accent; color: white; }
-window.slate-dialog button.destructive { background: #c62845; border-color: #c62845; color: white; }
+window.rusty-dialog button.suggested { background: @rusty_accent; border-color: @rusty_accent; color: white; }
+window.rusty-dialog button.destructive { background: #c62845; border-color: #c62845; color: white; }
 
 scrollbar slider { border-radius: 0; min-width: 6px; min-height: 6px; background: @@fg_dim@@; }
 
 /* mini tile glyph used for the Personalize button */
-.persona-dot { min-width: 7px; min-height: 7px; background-color: @slate_accent; }
+.persona-dot { min-width: 7px; min-height: 7px; background-color: @rusty_accent; }
 .persona-dot.alt { opacity: 0.55; }
 popover { margin: 0; padding: 0; box-shadow: none; }
 tooltip { border-radius: 0; box-shadow: none; }
-popover.menu modelbutton:hover, popover.menu modelbutton:selected { background: @slate_accent; color: white; }
-window.slate headerbar button:checked .persona-dot { background-color: white; }
-columnview.details > listview > row:focus-visible, gridview.tiles > child:focus-visible { outline-color: @slate_accent; }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected { background: @rusty_accent; color: white; }
+window.rusty headerbar button:checked .persona-dot { background-color: white; }
+columnview.details > listview > row:focus-visible, gridview.tiles > child:focus-visible { outline-color: @rusty_accent; }

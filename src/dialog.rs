@@ -28,6 +28,9 @@ impl Default for DialogSpec<'_> {
     }
 }
 
+/// The OK callback, taken (once) by whichever button closes the dialog.
+type PendingCallback = Rc<RefCell<Option<Box<dyn FnOnce(String)>>>>;
+
 /// Show a dialog; `on_ok` gets the entry text (or empty string) when confirmed.
 pub fn show(parent: &impl IsA<gtk::Window>, spec: DialogSpec, on_ok: impl FnOnce(String) + 'static) {
     let win = gtk::Window::builder()
@@ -37,7 +40,7 @@ pub fn show(parent: &impl IsA<gtk::Window>, spec: DialogSpec, on_ok: impl FnOnce
         .decorated(false)
         .default_width(440)
         .build();
-    win.add_css_class("slate-dialog");
+    win.add_css_class("rusty-dialog");
 
     let bx = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -74,7 +77,7 @@ pub fn show(parent: &impl IsA<gtk::Window>, spec: DialogSpec, on_ok: impl FnOnce
 
     // Give keyboard focus back to whatever had it (e.g. the file view).
     let prev_focus = GtkWindowExt::focus(parent.upcast_ref::<gtk::Window>());
-    let cb: Rc<RefCell<Option<Box<dyn FnOnce(String)>>>> = Rc::new(RefCell::new(Some(Box::new(on_ok))));
+    let cb: PendingCallback = Rc::new(RefCell::new(Some(Box::new(on_ok))));
     let respond = {
         let win = win.clone();
         let entry = entry.clone();
@@ -125,14 +128,7 @@ pub fn show(parent: &impl IsA<gtk::Window>, spec: DialogSpec, on_ok: impl FnOnce
             e.grab_focus();
             let text = spec.entry_text.unwrap_or_default().to_string();
             if spec.select_stem {
-                let mut stem_len = text.chars().count();
-                if let Some(i) = text.rfind('.').filter(|&i| i > 0) {
-                    let mut stem = &text[..i];
-                    if let Some(s) = stem.strip_suffix(".tar") {
-                        stem = s;
-                    }
-                    stem_len = stem.chars().count();
-                }
+                let stem_len = crate::fileops::split_ext(&text).0.chars().count();
                 glib::idle_add_local_once(move || e.select_region(0, stem_len as i32));
             }
         }
