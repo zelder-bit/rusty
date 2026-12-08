@@ -103,13 +103,126 @@ pub fn make_default() -> Vec<String> {
     if let Err(e) = set_helpers_rc(HELPER_NAME) {
         problems.push(e);
     }
+    if let Err(e) = write_service_files() {
+        problems.push(e);
+    }
+    // A Thunar daemon holding "Show in folder" would keep it until logout.
+    if let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+        crate::dbus::quit_idle_thunar(&conn);
+    }
     problems
+}
+
+/// Rusty is the XFCE preferred file manager or the `inode/directory` default.
+pub fn is_default() -> bool {
+    let rc = fs::read_to_string(helpers_rc()).unwrap_or_default();
+    rc.lines().any(|l| l == format!("FileManager={HELPER_NAME}"))
+        || gio::AppInfo::default_for_type("inode/directory", false)
+            .and_then(|a| a.id())
+            .is_some_and(|id| id == DESKTOP_ID)
+}
+
+// ---------- "Show in folder" (org.freedesktop.FileManager1) ----------
+
+const SERVICE_MARK: &str = "# Written by Rusty";
+
+/// Overrides Thunar's D-Bus activation file of the same name: the user's
+/// data dir is searched before /usr/share, so the first match wins.
+fn service_file() -> PathBuf {
+    glib::user_data_dir()
+        .join("dbus-1")
+        .join("services")
+        .join(format!("{}.service", crate::dbus::NAME))
+}
+
+/// Starts `rusty --daemon` at login so Rusty holds the name before (or takes
+/// it from) the Thunar daemon in XFCE's default session.
+fn autostart_file() -> PathBuf {
+    glib::user_config_dir().join("autostart").join("rusty-daemon.desktop")
+}
+
+/// The installed binary, as named by rusty.desktop (else this one).
+fn installed_exe() -> Option<PathBuf> {
+    app_by_id(DESKTOP_ID)
+        .and_then(|a| a.executable())
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::current_exe().ok())
+}
+
+fn service_files() -> Option<[(PathBuf, String); 2]> {
+    let exe = installed_exe()?;
+    let exe = exe.to_string_lossy();
+    let service = format!(
+        "{SERVICE_MARK} so \"Show in folder\" opens Rusty; removed by rusty --unset-default.\n\
+         [D-BUS Service]\n\
+         Name={}\n\
+         Exec={exe} --gapplication-service\n",
+        crate::dbus::NAME
+    );
+    let autostart = format!(
+        "{SERVICE_MARK}; removed by rusty --unset-default.\n\
+         [Desktop Entry]\n\
+         Type=Application\n\
+         Name=Rusty\n\
+         Comment=Keep Rusty ready to open folders\n\
+         Exec={exe} --daemon\n\
+         Icon=rusty\n\
+         NoDisplay=true\n\
+         X-GNOME-Autostart-enabled=true\n"
+    );
+    Some([(service_file(), service), (autostart_file(), autostart)])
+}
+
+fn write_service_files() -> Result<(), String> {
+    let Some(files) = service_files() else {
+        return Err("couldn't find the Rusty binary for \"Show in folder\"".into());
+    };
+    for (path, text) in files {
+        if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+            continue;
+        }
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Keep the files current while Rusty is the default (they arrived in
+/// 0.1.6, and the binary may have moved). The user may delete the autostart
+/// entry to skip the daemon; only a missing service file is put back.
+pub fn refresh_service_files() {
+    let Some(files) = service_files() else { return };
+    // No service file yet: set both up (first run after updating to 0.1.6).
+    let fresh = !service_file().exists();
+    for (path, text) in files {
+        match fs::read_to_string(&path) {
+            Ok(old) if old.starts_with(SERVICE_MARK) && old != text => {
+                let _ = fs::write(&path, text);
+            }
+            Err(_) if fresh || path == service_file() => {
+                let _ = fs::create_dir_all(path.parent().unwrap_or(&path));
+                let _ = fs::write(&path, text);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn remove_service_files() {
+    for path in [service_file(), autostart_file()] {
+        if fs::read_to_string(&path).is_ok_and(|t| t.starts_with(SERVICE_MARK)) {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 /// Hand folders back to Thunar if Rusty is currently the default
 /// (`rusty --unset-default`, used by `install.sh --uninstall`).
 pub fn unset_default() -> Vec<String> {
     let mut problems = vec![];
+    remove_service_files();
     let rc = fs::read_to_string(helpers_rc()).unwrap_or_default();
     if rc.lines().any(|l| l == format!("FileManager={HELPER_NAME}")) {
         if let Err(e) = set_helpers_rc("thunar") {

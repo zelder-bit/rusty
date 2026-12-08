@@ -2,6 +2,7 @@
 
 mod archive;
 mod blocks;
+mod dbus;
 mod dialog;
 mod fileops;
 mod integration;
@@ -24,6 +25,10 @@ pub struct Shared {
 }
 
 thread_local! {
+    /// Started as `rusty --daemon`: stay running without windows.
+    pub static DAEMON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The daemon's own start activates the app once: that opens no window.
+    static SKIP_ACTIVATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub static SHARED: Rc<Shared> = Rc::new(Shared {
         settings: RefCell::new(settings::Settings::load()),
         clip: RefCell::new(None),
@@ -54,7 +59,7 @@ fn update_theme(change: impl FnOnce(&mut settings::Settings)) {
     s.save();
 }
 
-pub fn new_window(app: &gtk::Application, folder: Option<gio::File>, select: Option<String>) {
+pub fn new_window(app: &gtk::Application, folder: Option<gio::File>, select: window::Select) {
     let win = window::Win::new(app, folder, select);
     win.window.present();
     let first = shared().windows.borrow().is_empty();
@@ -145,7 +150,30 @@ fn main() -> glib::ExitCode {
         "Install the latest release if it's newer, and exit",
         None,
     );
-    app.connect_handle_local_options(|_, opts| {
+    app.add_main_option(
+        "daemon",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Keep running in the background, ready to open folders (started at login)",
+        None,
+    );
+    // D-Bus activation (`--gapplication-service`, for org.freedesktop.FileManager1):
+    // give the method call time to arrive before an idle service exits.
+    if std::env::args().any(|a| a == "--gapplication-service") {
+        app.set_inactivity_timeout(10_000);
+    }
+    app.connect_handle_local_options(|app, opts| {
+        if opts.contains("daemon") {
+            DAEMON.set(true);
+            SKIP_ACTIVATE.set(true);
+            if app.register(gio::Cancellable::NONE).is_err() || app.is_remote() {
+                // Rusty is already running; nothing to do.
+                return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+            }
+            std::mem::forget(app.hold());
+            return std::ops::ControlFlow::Continue(());
+        }
         if opts.contains("version") {
             println!("rusty {}", env!("CARGO_PKG_VERSION"));
             return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
@@ -176,20 +204,30 @@ fn main() -> glib::ExitCode {
             style::apply(&sh.provider, &s.accent, s.mode);
         }
         window::register_app_actions(app);
+        if integration::is_default() {
+            integration::refresh_service_files();
+            dbus::serve(app, DAEMON.get());
+        }
     });
 
-    app.connect_activate(|app| new_window(app, None, None));
+    app.connect_activate(|app| {
+        if SKIP_ACTIVATE.replace(false) {
+            return;
+        }
+        new_window(app, None, window::Select::none())
+    });
 
     // `rusty PATH|URI ...` (this is what XFCE runs for "open folder").
     app.connect_open(|app, files, _hint| {
+        SKIP_ACTIVATE.set(false);
         for f in files {
             let ty = f.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE);
             if ty == gio::FileType::Regular {
                 // A file: show its folder with the file selected.
                 let name = f.basename().map(|b| b.to_string_lossy().into_owned());
-                new_window(app, f.parent(), name);
+                new_window(app, f.parent(), name.map(window::Select::one).unwrap_or_else(window::Select::none));
             } else {
-                new_window(app, Some(f.clone()), None);
+                new_window(app, Some(f.clone()), window::Select::none());
             }
         }
     });

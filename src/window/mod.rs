@@ -118,7 +118,7 @@ fn all_windows() -> Vec<Rc<Win>> {
 }
 
 impl Win {
-    pub fn new(app: &gtk::Application, folder: Option<gio::File>, select: Option<String>) -> Rc<Self> {
+    pub fn new(app: &gtk::Application, folder: Option<gio::File>, select: Select) -> Rc<Self> {
         let (w, h, view) = {
             let sh = shared();
             let s = sh.settings.borrow();
@@ -142,7 +142,7 @@ impl Win {
         win.sync_sort_header();
         win.connect_sort_header();
         win.build_pane();
-        win.navigate(folder, false, select.map(Select::one).unwrap_or_else(Select::none));
+        win.navigate(folder, false, select);
         win
     }
 
