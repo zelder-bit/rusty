@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Rusty
+GenericName=File Manager
+Comment=Browse your files with a flat, tile-based look
+Exec=@BIN@ %U
+TryExec=@BIN@
+Icon=system-file-manager
+Terminal=false
+StartupNotify=true
+StartupWMClass=rusty
+Categories=GTK;System;Utility;Core;FileTools;FileManager;
+MimeType=inode/directory;x-directory/normal;
+Keywords=folder;manager;explore;disk;filesystem;files;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=@BIN@

@@ -1,0 +1,392 @@
+//! File model, classification, formatting and blocking file operations.
+//! Everything here is plain data or runs on worker threads, so it only
+//! passes URIs and strings across thread boundaries.
+
+use gtk::{gio, glib, prelude::*};
+use std::path::PathBuf;
+
+pub const ATTRS: &str = "standard::name,standard::display-name,standard::type,standard::size,\
+standard::is-hidden,standard::is-backup,standard::icon,standard::symbolic-icon,\
+standard::content-type,standard::fast-content-type,standard::target-uri,time::modified,\
+thumbnail::path,trash::orig-path";
+
+/// One entry of a folder listing. Plain data so it can be built off-thread.
+#[derive(Clone, Debug)]
+pub struct FileItem {
+    pub uri: String,
+    pub name: String,
+    pub display: String,
+    pub is_dir: bool,
+    pub target_uri: Option<String>,
+    pub size: u64,
+    pub mtime: u64,
+    pub hidden: bool,
+    pub ctype: String,
+    pub kind: &'static str,
+    pub icon: Option<String>,
+    pub thumb_path: Option<PathBuf>,
+    pub local_path: Option<PathBuf>,
+    pub orig_path: Option<PathBuf>,
+    pub type_desc: String,
+}
+
+impl FileItem {
+    pub fn from_info(file: &gio::File, info: &gio::FileInfo) -> Self {
+        let name = info.name().to_string_lossy().into_owned();
+        let display = info.display_name().to_string();
+        let ftype = info.file_type();
+        let is_dir = matches!(ftype, gio::FileType::Directory | gio::FileType::Mountable);
+        let ctype = info
+            .content_type()
+            .or_else(|| info.attribute_string("standard::fast-content-type"))
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let icon = info
+            .symbolic_icon()
+            .or_else(|| info.icon())
+            .and_then(|i| IconExt::to_string(&i))
+            .map(|s| s.to_string());
+        let bytes_attr = |a: &str| {
+            info.attribute_byte_string(a)
+                .map(|s| PathBuf::from(s.as_str()))
+        };
+        FileItem {
+            uri: file.uri().to_string(),
+            display: if display.is_empty() { name.clone() } else { display },
+            hidden: info.is_hidden() || info.is_backup() || name.starts_with('.'),
+            name,
+            is_dir,
+            target_uri: info.attribute_string("standard::target-uri").map(|s| s.to_string()),
+            size: if is_dir { 0 } else { info.size().max(0) as u64 },
+            mtime: info.attribute_uint64("time::modified"),
+            kind: kind_for(&ctype, is_dir),
+            type_desc: describe_type(&ctype, is_dir),
+            ctype,
+            icon,
+            thumb_path: bytes_attr("thumbnail::path"),
+            local_path: file.path(),
+            orig_path: bytes_attr("trash::orig-path"),
+        }
+    }
+
+    pub fn file(&self) -> gio::File {
+        gio::File::for_uri(&self.uri)
+    }
+
+    /// Where to navigate / what to open (follows mountable targets).
+    pub fn location(&self) -> gio::File {
+        match &self.target_uri {
+            Some(t) => gio::File::for_uri(t),
+            None => self.file(),
+        }
+    }
+
+    pub fn gicon(&self) -> Option<gio::Icon> {
+        self.icon.as_deref().and_then(|s| gio::Icon::for_string(s).ok())
+    }
+}
+
+pub fn list_dir(uri: &str) -> (Vec<FileItem>, Option<glib::Error>, Option<u64>) {
+    let folder = gio::File::for_uri(uri);
+    let mut items = vec![];
+    let mut err = None;
+    match folder.enumerate_children(ATTRS, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) {
+        Ok(en) => {
+            loop {
+                match en.next_file(gio::Cancellable::NONE) {
+                    Ok(Some(info)) => items.push(FileItem::from_info(&en.child(&info), &info)),
+                    Ok(None) => break,
+                    Err(_) => continue,
+                }
+            }
+            let _ = en.close(gio::Cancellable::NONE);
+        }
+        Err(e) => err = Some(e),
+    }
+    let free = folder
+        .query_filesystem_info("filesystem::free", gio::Cancellable::NONE)
+        .ok()
+        .filter(|i| i.has_attribute("filesystem::free"))
+        .map(|i| i.attribute_uint64("filesystem::free"));
+    (items, err, free)
+}
+
+const DOC: &[&str] = &["application/msword", "application/rtf", "application/vnd.oasis.opendocument.text",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+const SHEET: &[&str] = &["application/vnd.ms-excel", "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv"];
+const PRES: &[&str] = &["application/vnd.ms-powerpoint", "application/vnd.oasis.opendocument.presentation",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"];
+const ARCHIVE: &[&str] = &["zip", "tar", "rar", "7z", "gzip", "bzip", "xz", "zstd", "compressed", "archive",
+    "x-cd-image", "debian-package", "x-rpm"];
+const CODE: &[&str] = &["x-python", "javascript", "x-csrc", "x-chdr", "x-c++", "x-java", "x-rust", "x-go",
+    "x-shellscript", "json", "xml", "x-ruby", "x-php", "html", "css", "x-perl", "yaml", "x-sql",
+    "x-makefile", "x-cmake", "typescript", "x-lua", "toml"];
+const EXEC: &[&str] = &["application/x-executable", "application/x-sharedlib", "application/x-pie-executable",
+    "application/x-desktop", "application/vnd.appimage"];
+
+pub fn kind_for(ctype: &str, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "folder";
+    }
+    let mime = gio::content_type_get_mime_type(ctype)
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| ctype.to_string());
+    let m = mime.as_str();
+    if m.starts_with("image/") { "image" }
+    else if m.starts_with("video/") { "video" }
+    else if m.starts_with("audio/") { "audio" }
+    else if m == "application/pdf" { "pdf" }
+    else if DOC.contains(&m) { "document" }
+    else if SHEET.contains(&m) { "spreadsheet" }
+    else if PRES.contains(&m) { "presentation" }
+    else if ARCHIVE.iter().any(|h| m.contains(h)) { "archive" }
+    else if CODE.iter().any(|h| m.contains(h)) { "code" }
+    else if m.starts_with("text/") { "text" }
+    else if EXEC.contains(&m) { "executable" }
+    else { "other" }
+}
+
+
+pub fn describe_type(ctype: &str, is_dir: bool) -> String {
+    if is_dir {
+        return "Folder".into();
+    }
+    let ct = if ctype.is_empty() { "application/octet-stream" } else { ctype };
+    gio::content_type_get_description(ct).to_string()
+}
+
+pub fn human_size(n: u64) -> String {
+    if n < 1000 {
+        return if n == 1 { "1 byte".into() } else { format!("{n} bytes") };
+    }
+    let mut v = n as f64;
+    for unit in ["KB", "MB", "GB", "TB"] {
+        v /= 1000.0;
+        if v < 1000.0 || unit == "TB" {
+            return format!("{v:.1} {unit}");
+        }
+    }
+    String::new()
+}
+
+pub fn human_time(ts: u64) -> String {
+    if ts == 0 {
+        return String::new();
+    }
+    let Ok(dt) = glib::DateTime::from_unix_local(ts as i64) else { return String::new() };
+    let Ok(now) = glib::DateTime::now_local() else { return String::new() };
+    let day = |d: &glib::DateTime| (d.year(), d.day_of_year());
+    let fmt = |f: &str| dt.format(f).map(|s| s.to_string()).unwrap_or_default();
+    if day(&dt) == day(&now) {
+        return format!("Today {}", fmt("%H:%M"));
+    }
+    if let Ok(y) = now.add_days(-1) {
+        if day(&dt) == day(&y) {
+            return format!("Yesterday {}", fmt("%H:%M"));
+        }
+    }
+    let age = now.to_unix() - dt.to_unix();
+    if (0..6 * 86400).contains(&age) {
+        return fmt("%A %H:%M");
+    }
+    if dt.year() == now.year() {
+        return fmt("%d %b %H:%M");
+    }
+    fmt("%d %b %Y")
+}
+
+/// A child of `folder` named like `name` that doesn't exist yet.
+pub fn unique_child(folder: &gio::File, name: &str, copy_suffix: bool) -> gio::File {
+    let cand = folder.child(name);
+    if !cand.query_exists(gio::Cancellable::NONE) {
+        return cand;
+    }
+    let (mut stem, mut ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
+        _ => (name.to_string(), String::new()),
+    };
+    if stem.ends_with(".tar") {
+        stem.truncate(stem.len() - 4);
+        ext = format!(".tar{ext}");
+    }
+    let mut i = 1;
+    loop {
+        let label = match (copy_suffix, i) {
+            (true, 1) => " (copy)".to_string(),
+            (true, n) => format!(" (copy {n})"),
+            (false, n) => format!(" ({})", n + 1),
+        };
+        let c = folder.child(format!("{stem}{label}{ext}"));
+        if !c.query_exists(gio::Cancellable::NONE) {
+            return c;
+        }
+        i += 1;
+    }
+}
+
+fn is_dir(f: &gio::File) -> bool {
+    f.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE)
+        == gio::FileType::Directory
+}
+
+fn children(f: &gio::File) -> Result<Vec<gio::File>, glib::Error> {
+    let en = f.enumerate_children("standard::name", gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE)?;
+    let mut out = vec![];
+    while let Some(info) = en.next_file(gio::Cancellable::NONE)? {
+        out.push(en.child(&info));
+    }
+    let _ = en.close(gio::Cancellable::NONE);
+    Ok(out)
+}
+
+pub fn copy_tree(src: &gio::File, dst: &gio::File) -> Result<(), glib::Error> {
+    if is_dir(src) {
+        dst.make_directory(gio::Cancellable::NONE)?;
+        for c in children(src)? {
+            let name = c.basename().unwrap_or_default();
+            copy_tree(&c, &dst.child(name))?;
+        }
+        Ok(())
+    } else {
+        src.copy(
+            dst,
+            gio::FileCopyFlags::NOFOLLOW_SYMLINKS | gio::FileCopyFlags::ALL_METADATA,
+            gio::Cancellable::NONE,
+            None,
+        )
+    }
+}
+
+pub fn delete_tree(f: &gio::File) -> Result<(), glib::Error> {
+    if is_dir(f) {
+        for c in children(f)? {
+            delete_tree(&c)?;
+        }
+    }
+    f.delete(gio::Cancellable::NONE)
+}
+
+fn move_tree(src: &gio::File, dst: &gio::File) -> Result<(), glib::Error> {
+    match src.move_(
+        dst,
+        gio::FileCopyFlags::NOFOLLOW_SYMLINKS | gio::FileCopyFlags::ALL_METADATA,
+        gio::Cancellable::NONE,
+        None,
+    ) {
+        Ok(()) => Ok(()),
+        Err(e) if e.matches(gio::IOErrorEnum::WouldRecurse) || e.matches(gio::IOErrorEnum::NotSupported) => {
+            // Folder across filesystems: copy, then remove the original.
+            copy_tree(src, dst)?;
+            delete_tree(src)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn base(f: &gio::File) -> String {
+    f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_else(|| f.uri().to_string())
+}
+
+/// Copy or move `sources` (URIs) into `dest` (URI). Returns error messages.
+pub fn paste(sources: Vec<String>, dest: String, mv: bool) -> Vec<String> {
+    let dest = gio::File::for_uri(&dest);
+    let mut errors = vec![];
+    for uri in sources {
+        let src = gio::File::for_uri(&uri);
+        let name = base(&src);
+        let same_dir = src.parent().is_some_and(|p| p.equal(&dest));
+        if mv && same_dir {
+            continue;
+        }
+        if src.equal(&dest) || dest.has_prefix(&src) {
+            errors.push(format!("Can't put “{name}” inside itself"));
+            continue;
+        }
+        let dst = unique_child(&dest, &name, same_dir);
+        let r = if mv { move_tree(&src, &dst) } else { copy_tree(&src, &dst) };
+        if let Err(e) = r {
+            errors.push(format!("{name}: {}", e.message()));
+        }
+    }
+    errors
+}
+
+pub fn trash(uris: Vec<String>) -> Vec<String> {
+    uris.iter()
+        .filter_map(|u| {
+            let f = gio::File::for_uri(u);
+            f.trash(gio::Cancellable::NONE).err().map(|e| format!("{}: {}", base(&f), e.message()))
+        })
+        .collect()
+}
+
+pub fn delete(uris: Vec<String>) -> Vec<String> {
+    uris.iter()
+        .filter_map(|u| {
+            let f = gio::File::for_uri(u);
+            // Items in trash:// can be deleted directly; elsewhere recurse.
+            let r = f.delete(gio::Cancellable::NONE).or_else(|_| delete_tree(&f));
+            r.err().map(|e| format!("{}: {}", base(&f), e.message()))
+        })
+        .collect()
+}
+
+pub fn restore(pairs: Vec<(String, PathBuf)>) -> Vec<String> {
+    let mut errors = vec![];
+    for (uri, orig) in pairs {
+        let f = gio::File::for_uri(&uri);
+        let mut target = gio::File::for_path(&orig);
+        let r = (|| {
+            if let Some(parent) = target.parent() {
+                if !parent.query_exists(gio::Cancellable::NONE) {
+                    parent.make_directory_with_parents(gio::Cancellable::NONE)?;
+                }
+                if target.query_exists(gio::Cancellable::NONE) {
+                    target = unique_child(&parent, &base(&target), false);
+                }
+            }
+            f.move_(&target, gio::FileCopyFlags::NOFOLLOW_SYMLINKS, gio::Cancellable::NONE, None)
+        })();
+        if let Err(e) = r {
+            errors.push(format!("{}: {}", base(&f), e.message()));
+        }
+    }
+    errors
+}
+
+pub fn empty_trash() -> Vec<String> {
+    let trash = gio::File::for_uri("trash:///");
+    match children(&trash) {
+        Ok(items) => delete(items.iter().map(|f| f.uri().to_string()).collect()),
+        Err(e) => vec![e.message().to_string()],
+    }
+}
+
+/// Natural sort key: "file2" < "file10".
+pub fn natural_key(s: &str) -> Vec<(u8, u128, String)> {
+    let mut out = vec![];
+    let mut num = String::new();
+    let mut txt = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_digit() {
+            if !txt.is_empty() {
+                out.push((1, 0, std::mem::take(&mut txt)));
+            }
+            num.push(c);
+        } else {
+            if !num.is_empty() {
+                out.push((0, num.parse().unwrap_or(u128::MAX), String::new()));
+                num.clear();
+            }
+            txt.push(c);
+        }
+    }
+    if !num.is_empty() {
+        out.push((0, num.parse().unwrap_or(u128::MAX), String::new()));
+    }
+    if !txt.is_empty() {
+        out.push((1, 0, txt));
+    }
+    out
+}

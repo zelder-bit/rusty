@@ -1,0 +1,17 @@
+[package]
+name = "rusty"
+version = "0.1.0"
+description = "A flat, tile-based file manager for XFCE"
+license = "MIT"
+edition = "2024"
+rust-version = "1.85"
+
+[dependencies]
+gdk-pixbuf = "0.22.11"
+gtk = { version = "0.11.5", package = "gtk4", features = ["v4_8"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+lto = "thin"
+strip = true

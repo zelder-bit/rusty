@@ -1,0 +1,247 @@
+@define-color slate_accent @@accent@@;
+
+window.slate, window.slate-dialog {
+  background-color: @@bg@@;
+  color: @@fg@@;
+}
+
+window.slate * { border-radius: 0; }
+
+/* ---------- header bar ---------- */
+window.slate headerbar {
+  background: @@bg@@;
+  box-shadow: none;
+  border: none;
+  min-height: 44px;
+  padding: 0 6px;
+}
+window.slate headerbar button {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: @@fg@@;
+  min-width: 34px;
+  min-height: 34px;
+}
+window.slate headerbar button:hover { background: @@hover@@; }
+window.slate headerbar button:checked { background: @slate_accent; color: white; }
+window.slate headerbar button:disabled { color: @@fg_dim@@; opacity: 0.45; }
+
+/* Round outlined navigation buttons */
+window.slate headerbar button.nav {
+  border-radius: 999px;
+  border: 2px solid @@fg@@;
+  min-width: 28px; min-height: 28px;
+  padding: 0;
+  margin: 0 3px;
+}
+window.slate headerbar button.nav:hover { background: @slate_accent; border-color: @slate_accent; color: white; }
+window.slate headerbar button.nav:disabled { border-color: @@fg_dim@@; }
+
+/* ---------- navigation pane ---------- */
+.pane {
+  background-color: @@pane_bg@@;
+  padding: 10px 0;
+}
+.pane-title {
+  font-size: 22px;
+  font-weight: 300;
+  padding: 6px 20px 14px 20px;
+}
+.pane-section {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: @@fg_dim@@;
+  padding: 16px 20px 4px 20px;
+}
+.pane button {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 7px 20px;
+  color: @@fg@@;
+  border-left: 4px solid transparent;
+}
+.pane button:hover { background: @@hover@@; }
+.pane button.active {
+  border-left-color: @slate_accent;
+  background: @@hover@@;
+  font-weight: 600;
+}
+.pane button image { color: @slate_accent; }
+
+/* ---------- main area ---------- */
+.heading {
+  font-size: 38px;
+  font-weight: 300;
+  letter-spacing: -0.5px;
+  padding: 4px 28px 0 28px;
+}
+.crumbs { padding: 0 22px 8px 22px; }
+.crumbs button {
+  background: transparent; border: none; box-shadow: none;
+  padding: 2px 6px; color: @@fg_dim@@;
+  font-size: 13px;
+}
+.crumbs button:hover { color: @slate_accent; }
+.crumbs button.current { color: @@fg@@; font-weight: 600; }
+.crumbs .sep { color: @@fg_dim@@; }
+.crumbs entry, .searchbar entry, window.slate-dialog entry {
+  background: @@surface@@;
+  color: @@fg@@;
+  border: 2px solid @@border@@;
+  border-radius: 0;
+  box-shadow: none;
+  min-height: 32px;
+}
+.crumbs entry:focus-within, .searchbar entry:focus-within, window.slate-dialog entry:focus-within {
+  border-color: @slate_accent;
+  outline: none;
+}
+.searchbar { padding: 0 28px 10px 28px; }
+
+/* ---------- tile grid ---------- */
+gridview.tiles {
+  background: transparent;
+  padding: 6px 22px 22px 22px;
+}
+gridview.tiles > child {
+  padding: 3px;
+  background: transparent;
+  outline: none;
+}
+gridview.tiles > child:focus-visible .tile { outline: 2px solid @@fg@@; outline-offset: -2px; }
+.tile {
+  min-width: 132px;
+  min-height: 132px;
+  color: white;
+  transition: all 120ms ease-out;
+}
+.tile.kind-folder { background-color: @slate_accent; }
+.tile.kind-image { background-color: #2e9e4f; }
+.tile.kind-video { background-color: #c62845; }
+.tile.kind-audio { background-color: #e2561d; }
+.tile.kind-document { background-color: #1565c0; }
+.tile.kind-spreadsheet { background-color: #00796b; }
+.tile.kind-presentation { background-color: #d84315; }
+.tile.kind-pdf { background-color: #b71c1c; }
+.tile.kind-archive { background-color: #795548; }
+.tile.kind-code { background-color: #37474f; }
+.tile.kind-text { background-color: #455a64; }
+.tile.kind-executable { background-color: #6a3fc1; }
+.tile.kind-other { background-color: #607d8b; }
+gridview.tiles > child:hover .tile { box-shadow: inset 0 0 0 3px rgba(255,255,255,0.35); }
+gridview.tiles > child:selected .tile { box-shadow: inset 0 0 0 4px @@fg@@; }
+.tile .tile-icon { color: white; }
+.tile .tile-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0 9px 8px 9px;
+  color: white;
+}
+.tile .tile-meta {
+  font-size: 10.5px;
+  padding: 7px 9px 0 0;
+  color: rgba(255,255,255,0.8);
+}
+.tile .tile-name.on-image { background: rgba(0,0,0,0.5); padding-top: 6px; }
+.tile.hidden-file { opacity: 0.6; }
+.tile picture { background: rgba(0,0,0,0.25); }
+
+/* ---------- details list ---------- */
+columnview.details { background: transparent; color: @@fg@@; }
+columnview.details header button {
+  background: transparent; border: none; box-shadow: none;
+  color: @@fg_dim@@; font-size: 11px; font-weight: 700;
+  padding: 6px 10px;
+}
+columnview.details > listview { background: transparent; }
+columnview.details > listview > row { padding: 3px 0; }
+columnview.details > listview > row:hover { background: @@hover@@; }
+columnview.details > listview > row:selected { background: @slate_accent; color: white; }
+columnview.details > listview > row:selected image { color: white; }
+.square-icon { min-width: 28px; min-height: 28px; color: white; }
+.square-icon.kind-folder { background-color: @slate_accent; }
+.square-icon.kind-image { background-color: #2e9e4f; }
+.square-icon.kind-video { background-color: #c62845; }
+.square-icon.kind-audio { background-color: #e2561d; }
+.square-icon.kind-document { background-color: #1565c0; }
+.square-icon.kind-spreadsheet { background-color: #00796b; }
+.square-icon.kind-presentation { background-color: #d84315; }
+.square-icon.kind-pdf { background-color: #b71c1c; }
+.square-icon.kind-archive { background-color: #795548; }
+.square-icon.kind-code { background-color: #37474f; }
+.square-icon.kind-text { background-color: #455a64; }
+.square-icon.kind-executable { background-color: #6a3fc1; }
+.square-icon.kind-other { background-color: #607d8b; }
+.dim { color: @@fg_dim@@; }
+columnview.details > listview > row:selected .dim { color: rgba(255,255,255,0.85); }
+
+/* ---------- status + banner ---------- */
+.statusbar {
+  font-size: 12px; color: @@fg_dim@@;
+  padding: 6px 28px; border-top: 1px solid @@border@@;
+}
+.banner {
+  background: @slate_accent; color: white;
+  padding: 10px 18px; font-weight: 600;
+}
+.banner.error { background: #c62845; }
+.empty-label { font-size: 20px; font-weight: 300; color: @@fg_dim@@; }
+
+/* ---------- popovers & dialogs ---------- */
+popover > contents {
+  background: @@surface@@;
+  color: @@fg@@;
+  border-radius: 0;
+  border: 1px solid @@border@@;
+  box-shadow: none; /* no shadow: avoids black corners without a compositor */
+  padding: 6px 0;
+}
+popover > arrow { background: @@surface@@; }
+popover modelbutton { padding: 6px 18px; border-radius: 0; }
+popover modelbutton:hover { background: @slate_accent; color: white; }
+.swatch {
+  min-width: 30px; min-height: 30px; padding: 0;
+  border: none; box-shadow: none; border-radius: 0;
+}
+.swatch.swatch-cobalt { background-color: #1f6fd1; }
+.swatch.swatch-teal { background-color: #00897b; }
+.swatch.swatch-emerald { background-color: #2e9e4f; }
+.swatch.swatch-lime { background-color: #7cb342; }
+.swatch.swatch-amber { background-color: #f0a30a; }
+.swatch.swatch-ember { background-color: #e2561d; }
+.swatch.swatch-crimson { background-color: #c62845; }
+.swatch.swatch-magenta { background-color: #c2187c; }
+.swatch.swatch-violet { background-color: #6a3fc1; }
+.swatch.swatch-steel { background-color: #546e7a; }
+.swatch.swatch-theme { background-color: @theme_selected_bg_color; }
+.swatch.chosen { box-shadow: inset 0 0 0 3px @@fg@@; }
+.settings-title { font-size: 18px; font-weight: 300; padding: 4px 12px; }
+.settings-box { padding: 6px 12px 12px 12px; }
+.settings-box togglebutton, .settings-box checkbutton { border-radius: 0; }
+.settings-box togglebutton:checked { background: @slate_accent; color: white; }
+
+window.slate-dialog { border-top: 6px solid @slate_accent; }
+window.slate-dialog .dialog-title { font-size: 26px; font-weight: 300; }
+window.slate-dialog .dialog-body { color: @@fg_dim@@; }
+window.slate-dialog button {
+  border-radius: 0; box-shadow: none;
+  min-width: 96px; min-height: 32px;
+  background: @@surface@@; color: @@fg@@;
+  border: 2px solid @@border@@;
+}
+window.slate-dialog button.suggested { background: @slate_accent; border-color: @slate_accent; color: white; }
+window.slate-dialog button.destructive { background: #c62845; border-color: #c62845; color: white; }
+
+scrollbar slider { border-radius: 0; min-width: 6px; min-height: 6px; background: @@fg_dim@@; }
+
+/* mini tile glyph used for the Personalize button */
+.persona-dot { min-width: 7px; min-height: 7px; background-color: @slate_accent; }
+.persona-dot.alt { opacity: 0.55; }
+popover { margin: 0; padding: 0; box-shadow: none; }
+tooltip { border-radius: 0; box-shadow: none; }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected { background: @slate_accent; color: white; }
+window.slate headerbar button:checked .persona-dot { background-color: white; }
+columnview.details > listview > row:focus-visible, gridview.tiles > child:focus-visible { outline-color: @slate_accent; }
