@@ -756,19 +756,42 @@ impl Win {
 
     /// Sort `items`, show them, and select the ones named in `select`.
     /// Returns whether anything was selected.
+    /// Only the items that differ from what's shown are swapped, so the
+    /// views keep their scroll spot (and their tiles) across a reload;
+    /// replacing every item would send them back to the top.
     fn set_items(&self, mut items: Vec<FileItem>, select: &HashSet<String>) -> bool {
         sort_items(&mut items);
-        let objs: Vec<glib::BoxedAnyObject> = items.into_iter().map(glib::BoxedAnyObject::new).collect();
-        self.store.splice(0, self.store.n_items(), &objs);
-        let mut any = false;
-        for i in 0..self.selection.n_items() {
+        let old: Vec<FileItem> = (0..self.store.n_items()).filter_map(|i| self.store.item(i).as_ref().and_then(item_of)).collect();
+        let (pos, removed, added) = changed_span(&old, &items);
+        let objs: Vec<glib::BoxedAnyObject> =
+            items[pos..pos + added].iter().cloned().map(glib::BoxedAnyObject::new).collect();
+        if removed > 0 || added > 0 {
+            // If the focused tile is replaced, GTK hands focus to the first
+            // tile and scrolls up to it. Park focus outside the view meanwhile
+            // and give it back after: the view refocuses its own focus spot,
+            // which GTK has moved to where the replaced tile was. (Not for a
+            // whole new listing, such as another folder: that starts at the top.)
+            let focused_view = self.focused_view().filter(|_| removed < old.len());
+            if focused_view.is_some() {
+                gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+            }
+            self.store.splice(pos as u32, removed as u32, &objs);
+            if let Some(v) = focused_view {
+                v.grab_focus();
+            }
+        }
+        // Kept items remember their old selection, so set all of it.
+        let n = self.selection.n_items();
+        let want = gtk::Bitset::new_empty();
+        for i in 0..n {
             if let Some(it) = self.selection.item(i).as_ref().and_then(item_of) {
                 if select.contains(&it.name) {
-                    self.selection.select_item(i, false);
-                    any = true;
+                    want.add(i);
                 }
             }
         }
+        let any = !want.is_empty();
+        self.selection.set_selection(&want, &gtk::Bitset::new_range(0, n));
         any
     }
 
@@ -818,6 +841,15 @@ impl Win {
     }
 
     // ------------------------------------------------------------ view helpers
+    /// The file view (tiles or details) that holds keyboard focus, if any.
+    fn focused_view(&self) -> Option<gtk::Widget> {
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window)?;
+        [self.grid.upcast_ref::<gtk::Widget>(), self.details.upcast_ref()]
+            .into_iter()
+            .find(|v| focus.is_ancestor(*v) || &focus == *v)
+            .cloned()
+    }
+
     fn refilter(&self) {
         self.filter.changed(gtk::FilterChange::Different);
         self.update_empty();
@@ -1003,6 +1035,14 @@ impl Win {
             }
         });
     }
+}
+
+/// Where `new` differs from `old`: (start, items removed there, items added there).
+/// Items equal at both ends are kept as they are.
+fn changed_span(old: &[FileItem], new: &[FileItem]) -> (usize, usize, usize) {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    (head, old.len() - head - tail, new.len() - head - tail)
 }
 
 /// Folders first, each group ordered by the current sort settings.

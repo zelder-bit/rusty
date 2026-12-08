@@ -11,7 +11,7 @@ standard::content-type,standard::fast-content-type,standard::target-uri,time::mo
 thumbnail::path,trash::orig-path";
 
 /// One entry of a folder listing. Plain data so it can be built off-thread.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FileItem {
     pub uri: String,
     pub name: String,
