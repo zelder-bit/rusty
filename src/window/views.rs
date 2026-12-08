@@ -127,7 +127,29 @@ pub(super) fn tile_factory(weak: &Weak<Win>) -> gtk::SignalListItemFactory {
     f
 }
 
-pub(super) fn add_detail_columns(details: &gtk::ColumnView, weak: &Weak<Win>) {
+/// Adds the details columns and returns them paired with the sort key their
+/// header sorts by.
+///
+/// The header sorters only make the titles clickable and draw the arrow; the
+/// real ordering is done by `sort_items` from the settings. Each one also
+/// writes its key into `probe` when called, which is how a header click is
+/// told apart on GTK 4.8 (no `primary-sort-column` before 4.10): see
+/// `Win::connect_sort_header`.
+pub(super) fn add_detail_columns(
+    details: &gtk::ColumnView,
+    weak: &Weak<Win>,
+    probe: &Rc<Cell<Option<SortKey>>>,
+) -> Vec<(SortKey, gtk::ColumnViewColumn)> {
+    let header_sorter = |key: SortKey| {
+        let probe = probe.clone();
+        gtk::CustomSorter::new(move |_, _| {
+            if probe.get().is_none() {
+                probe.set(Some(key));
+            }
+            gtk::Ordering::Smaller
+        })
+    };
+    let mut cols = Vec::new();
     let nf = gtk::SignalListItemFactory::new();
     track_cells(&nf, weak, name_widget);
     let w = weak.clone();
@@ -136,15 +158,23 @@ pub(super) fn add_detail_columns(details: &gtk::ColumnView, weak: &Weak<Win>) {
             s.name_bind(list_item(obj));
         }
     });
-    details.append_column(&gtk::ColumnViewColumn::builder().title("NAME").factory(&nf).expand(true).resizable(true).build());
+    let name_col = gtk::ColumnViewColumn::builder()
+        .title("NAME")
+        .factory(&nf)
+        .expand(true)
+        .resizable(true)
+        .sorter(&header_sorter(SortKey::Name))
+        .build();
+    details.append_column(&name_col);
+    cols.push((SortKey::Name, name_col));
 
     type TextFn = fn(&FileItem) -> String;
-    let text_cols: [(&str, TextFn, bool, i32); 3] = [
-        ("DATE MODIFIED", |i| fileops::human_time(i.mtime), false, 170),
-        ("TYPE", |i| i.type_desc.clone(), false, 180),
-        ("SIZE", |i| if i.is_dir { String::new() } else { fileops::human_size(i.size) }, true, 100),
+    let text_cols: [(SortKey, &str, TextFn, bool, i32); 3] = [
+        (SortKey::Modified, "DATE MODIFIED", |i| fileops::human_time(i.mtime), false, 170),
+        (SortKey::Type, "TYPE", |i| i.type_desc.clone(), false, 180),
+        (SortKey::Size, "SIZE", |i| if i.is_dir { String::new() } else { fileops::human_size(i.size) }, true, 100),
     ];
-    for (title, text, right_align, width) in text_cols {
+    for (key, title, text, right_align, width) in text_cols {
         let fac = gtk::SignalListItemFactory::new();
         track_cells(&fac, weak, move |_, _| {
             let l = gtk::Label::builder()
@@ -160,10 +190,17 @@ pub(super) fn add_detail_columns(details: &gtk::ColumnView, weak: &Weak<Win>) {
                 l.set_text(&text(&it));
             }
         });
-        details.append_column(
-            &gtk::ColumnViewColumn::builder().title(title).factory(&fac).resizable(true).fixed_width(width).build(),
-        );
+        let col = gtk::ColumnViewColumn::builder()
+            .title(title)
+            .factory(&fac)
+            .resizable(true)
+            .fixed_width(width)
+            .sorter(&header_sorter(key))
+            .build();
+        details.append_column(&col);
+        cols.push((key, col));
     }
+    cols
 }
 
 fn tile_widget(li: &gtk::ListItem, weak: &Weak<Win>) -> (gtk::Widget, Parts) {

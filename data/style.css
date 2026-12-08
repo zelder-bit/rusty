@@ -38,14 +38,6 @@ window.rusty headerbar button.nav {
 window.rusty headerbar button.nav:hover { background: @rusty_accent; border-color: @rusty_accent; color: white; }
 window.rusty headerbar button.nav:disabled { border-color: @@fg_dim@@; }
 
-/* Sort buttons (Name / Date modified / Type / Size) */
-window.rusty headerbar .sortbar button.sort {
-  padding: 0 10px;
-  min-height: 30px;
-  font-weight: 600;
-}
-window.rusty headerbar .sortbar button.sort image { -gtk-icon-size: 12px; }
-
 /* ---------- navigation pane ---------- */
 .pane {
   background-color: @@pane_bg@@;
