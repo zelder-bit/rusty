@@ -356,7 +356,6 @@ impl Win {
         let path: Option<PathBuf> = it.thumb_path.clone().or_else(|| it.local_path.clone().filter(|_| small_image));
         let Some(path) = path else { return };
         let uri = it.uri.clone();
-        let generation = self.st.borrow().generation;
         self.st.borrow_mut().thumbs.insert(uri.clone(), None); // in flight
         let w = self.weak();
         let tile = tile.downgrade();
@@ -371,7 +370,8 @@ impl Win {
             .ok()
             .flatten();
             let Some(s) = w.upgrade() else { return };
-            if s.st.borrow().generation != generation {
+            // Moving to another folder clears the cache; drop results for the old one.
+            if !matches!(s.st.borrow().thumbs.get(&uri), Some(None)) {
                 return;
             }
             let tex = raw.map(|(w, h, stride, alpha, bytes)| {
