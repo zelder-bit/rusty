@@ -7,6 +7,7 @@ mod fileops;
 mod integration;
 mod settings;
 mod style;
+mod updates;
 mod window;
 
 use gtk::{gio, glib, prelude::*};
