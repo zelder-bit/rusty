@@ -76,6 +76,10 @@
     <circle cx="110" cy="106" r="2.6" fill="#5c2410"/><circle cx="109.4" cy="105.4" r="1.1" fill="#e79359"/>
   </g>
 
+  <!-- dark outline so the shape stays crisp at panel and menu sizes -->
+  <path d="M10 26 a6 6 0 0 1 6 -6 H46 l9 9 H112 a6 6 0 0 1 6 6 V44" fill="none" stroke="#3a1406" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M10 44 H118 V108 a6 6 0 0 1 -6 6 H16 a6 6 0 0 1 -6 -6 Z M10 26 V44" fill="none" stroke="#3a1406" stroke-width="2.5" stroke-linejoin="round"/>
+
   <!-- worn label plate -->
   <rect x="48" y="72" width="32" height="14" fill="#3f1909" opacity="0.35"/>
   <rect x="48" y="72" width="32" height="2" fill="#f2a46a" opacity="0.35"/>
