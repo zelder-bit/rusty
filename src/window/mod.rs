@@ -961,6 +961,26 @@ impl Win {
         });
     }
 
+    /// A banner that stays until the next one (or until it's hidden).
+    pub fn show_sticky_banner(&self, text: &str) {
+        self.banner.set_text(text);
+        self.banner.remove_css_class("error");
+        self.banner_revealer.set_reveal_child(true);
+        self.banner_gen.set(self.banner_gen.get() + 1); // cancels older timers
+    }
+
+    /// The once-a-day check when Rusty starts, if it's turned on.
+    pub fn auto_check_updates(self: &Rc<Self>) {
+        let due = {
+            let sh = shared();
+            let s = sh.settings.borrow();
+            s.auto_update_check && crate::updates::now_secs() - s.last_update_check >= crate::updates::AUTO_CHECK_SECS
+        };
+        if due && crate::updates::installed_at().is_some() {
+            self.check_updates(false);
+        }
+    }
+
     pub fn show_banner(&self, text: &str, error: bool) {
         self.banner.set_text(text);
         if error {

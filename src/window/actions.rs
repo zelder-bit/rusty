@@ -359,48 +359,113 @@ impl Win {
     }
 
     fn act_check_updates(self: &Rc<Self>) {
-        self.show_banner("Checking for updates…", false);
+        self.check_updates(true);
+    }
+
+    /// Look for a new release. `manual`: the user asked, so report every
+    /// outcome; otherwise (the automatic check) speak up only about a newer one.
+    pub fn check_updates(self: &Rc<Self>, manual: bool) {
+        if UPDATING.get() {
+            if manual {
+                self.show_banner("Rusty is already updating…", false);
+            }
+            return;
+        }
+        if manual {
+            self.show_banner("Checking for updates…", false);
+        }
         let w = self.weak();
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(updates::check).await.unwrap_or(Check::Failed("The check crashed".into()));
+            {
+                let sh = shared();
+                let mut s = sh.settings.borrow_mut();
+                s.last_update_check = updates::now_secs();
+                s.save();
+            }
             let Some(s) = w.upgrade() else { return };
             let current = env!("CARGO_PKG_VERSION");
-            let (title, body, ok, url) = match result {
-                Check::Newer(v, page) => (
-                    format!("Rusty {v} is available"),
-                    format!(
-                        "You have {current}. To update, run this in your Rusty folder:\n\n    git pull && ./install.sh\n\nThe release page lists what's new."
-                    ),
-                    "Open Release Page",
-                    Some(page),
-                ),
-                Check::UpToDate => ("You're up to date".into(), format!("Rusty {current} is the latest release."), "OK", None),
+            let (title, body) = match result {
+                Check::Newer(rel) => return s.offer_update(rel),
+                _ if !manual => return,
+                Check::UpToDate => ("You're up to date".to_string(), format!("Rusty {current} is the latest release.")),
                 Check::NoReleases => (
                     "No releases yet".into(),
                     format!("Rusty {current} is installed, and no release has been published on GitHub yet."),
-                    "OK",
-                    None,
                 ),
-                Check::Failed(why) => {
-                    s.show_banner(&format!("Couldn't check for updates: {why}"), true);
+                Check::Failed(why) => return s.show_banner(&format!("Couldn't check for updates: {why}"), true),
+            };
+            s.banner_revealer.set_reveal_child(false);
+            dialog::show(&s.window, DialogSpec { title: &title, body: Some(&body), show_cancel: false, ..Default::default() }, |_| {});
+        });
+    }
+
+    fn offer_update(self: &Rc<Self>, rel: updates::Release) {
+        self.banner_revealer.set_reveal_child(false);
+        let current = env!("CARGO_PKG_VERSION");
+        let how = if rel.binary.is_some() {
+            "Rusty will download it and install it over this copy."
+        } else {
+            "Rusty will download the source and build it, which can take a few minutes."
+        };
+        let body = format!("You have {current}. {how}\n\nWhat's new is listed on the release page:\n{}", rel.page);
+        let w = self.weak();
+        dialog::show(
+            &self.window,
+            DialogSpec {
+                title: &format!("Rusty {} is available", rel.version),
+                body: Some(&body),
+                ok_label: "Update Now",
+                ..Default::default()
+            },
+            move |_| {
+                if let Some(s) = w.upgrade() {
+                    s.install_update(rel);
+                }
+            },
+        );
+    }
+
+    fn install_update(self: &Rc<Self>, rel: updates::Release) {
+        if UPDATING.replace(true) {
+            return;
+        }
+        let verb = if rel.binary.is_some() { "Downloading" } else { "Downloading and building" };
+        self.show_sticky_banner(&format!("{verb} Rusty {}…", rel.version));
+        let w = self.weak();
+        glib::spawn_future_local(async move {
+            let version = rel.version.clone();
+            let result = gio::spawn_blocking(move || updates::install(&rel))
+                .await
+                .unwrap_or_else(|_| Err("The update crashed".into()));
+            UPDATING.set(false);
+            let Some(s) = w.upgrade() else { return };
+            let exe = match result {
+                Ok(exe) => exe,
+                Err(why) => {
+                    s.banner_revealer.set_reveal_child(false);
+                    let body = format!("{why}\n\nYou can also get it from {}", updates::RELEASES_URL);
+                    dialog::show(
+                        &s.window,
+                        DialogSpec { title: "Couldn't update Rusty", body: Some(&body), show_cancel: false, ..Default::default() },
+                        |_| {},
+                    );
                     return;
                 }
             };
             s.banner_revealer.set_reveal_child(false);
-            let parent = s.window.clone();
+            let app = s.window.application();
             dialog::show(
                 &s.window,
                 DialogSpec {
-                    title: &title,
-                    body: Some(&body),
-                    ok_label: ok,
-                    show_cancel: url.is_some(),
+                    title: &format!("Rusty {version} is installed"),
+                    body: Some("Restart Rusty to start using it. Your windows reopen at the same folders."),
+                    ok_label: "Restart Now",
                     ..Default::default()
                 },
                 move |_| {
-                    if let Some(url) = url {
-                        let ctx = WidgetExt::display(&parent).app_launch_context();
-                        let _ = gio::AppInfo::launch_default_for_uri(&url, Some(&ctx));
+                    if let Some(app) = app {
+                        restart(&app, &exe);
                     }
                 },
             );
@@ -414,6 +479,27 @@ impl Win {
         } else {
             self.show_banner("Already pinned", false);
         }
+    }
+}
+
+thread_local! {
+    /// An update is downloading or installing.
+    static UPDATING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Quit, then start the (new) binary again with every window's folder.
+/// The relaunch waits for this process to exit, so it becomes the new
+/// primary instance instead of handing its folders back to us.
+fn restart(app: &gtk::Application, exe: &std::path::Path) {
+    let uris: Vec<String> = all_windows().iter().map(|w| w.cur.borrow().uri().to_string()).collect();
+    let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; shift; exec \"$@\"";
+    let spawned = std::process::Command::new("sh")
+        .args(["-c", script, "rusty-restart", &std::process::id().to_string()])
+        .arg(exe)
+        .args(&uris)
+        .spawn();
+    if spawned.is_ok() {
+        app.activate_action("quit", None);
     }
 }
 
@@ -494,11 +580,23 @@ pub fn register_app_actions(app: &gtk::Application) {
     });
     app.add_action(&quit);
 
-    let (hidden, sort, rev) = {
+    let (hidden, sort, rev, auto_update) = {
         let sh = shared();
         let s = sh.settings.borrow();
-        (s.show_hidden, s.sort, s.sort_reverse)
+        (s.show_hidden, s.sort, s.sort_reverse, s.auto_update_check)
     };
+    settings_action(
+        app,
+        "auto-update-check",
+        None,
+        auto_update.to_variant(),
+        |v| {
+            let Some(b) = v.get::<bool>() else { return false };
+            shared().settings.borrow_mut().auto_update_check = b;
+            true
+        },
+        |_| {},
+    );
     settings_action(
         app,
         "show-hidden",
