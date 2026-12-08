@@ -33,7 +33,13 @@ GTK 4 apps can only use your GTK theme's colours if the theme ships a `gtk-4.0` 
 
 ## Install
 
-Needs Rust 1.85+ ([rustup](https://rustup.rs)) and GTK 4.8+ development files:
+One command, no clone needed (installs to `~/.local`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zelder-bit/rusty/main/install.sh | bash -s -- --set-default
+```
+
+It downloads the latest release's prebuilt binary (x86_64 and aarch64; needs GTK 4.8+, which any current XFCE distro has). Drop `--set-default` to install without making Rusty the default file manager. Where there's no prebuilt binary, it builds from source instead, which needs Rust 1.85+ ([rustup](https://rustup.rs)) and GTK 4.8+ development files:
 
 ```sh
 # Debian / Ubuntu / Mint / Xubuntu
@@ -44,18 +50,20 @@ sudo dnf install gtk4-devel gcc pkg-config
 sudo pacman -S gtk4 base-devel
 ```
 
-Then:
-
-```sh
-git clone https://github.com/zelder-bit/rusty.git
-cd rusty
-./install.sh --set-default     # installs to ~/.local; drop the flag to just install
-```
-
-System-wide: `sudo PREFIX=/usr/local ./install.sh`. Remove with `./install.sh --uninstall` (puts Thunar back as default).
+From a clone, `./install.sh` builds and installs that checkout. System-wide: `sudo PREFIX=/usr/local ./install.sh`. Remove with `./install.sh --uninstall` (puts Thunar back as default).
 Trash and network locations need `gvfs`, which XFCE normally already has.
 
 Once installed, `rusty --set-default` and `rusty --unset-default` switch the default file manager without reinstalling, and `rusty --version` prints the version.
+
+## Updates
+
+Rusty checks GitHub for a new release once a day when it starts, and offers to install it. *Menu › Check for Updates…* checks right away; untick *Check for Updates Automatically* to stop the daily check. **Update Now** downloads the release, verifies its checksum, installs it where Rusty is already installed and offers to restart. From a terminal, `rusty --update` does the same.
+
+### Publishing a release
+
+1. Bump `version` in `Cargo.toml` (the release workflow refuses a tag that doesn't match it).
+2. Publish a GitHub release tagged `vX.Y.Z`.
+3. The **Release binaries** workflow builds Rusty in Debian 12 for x86_64 and aarch64 and attaches `rusty-X.Y.Z-<arch>-linux.tar.gz` and its `.sha256` to the release, usually within ten minutes. To rebuild an existing release, run the workflow from the Actions tab with its tag.
 
 ## Keyboard shortcuts
 

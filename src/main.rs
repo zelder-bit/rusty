@@ -57,7 +57,11 @@ fn update_theme(change: impl FnOnce(&mut settings::Settings)) {
 pub fn new_window(app: &gtk::Application, folder: Option<gio::File>, select: Option<String>) {
     let win = window::Win::new(app, folder, select);
     win.window.present();
-    shared().windows.borrow_mut().push(win);
+    let first = shared().windows.borrow().is_empty();
+    shared().windows.borrow_mut().push(win.clone());
+    if first {
+        win.auto_check_updates();
+    }
 }
 
 const ICON_SVG: &[u8] = include_bytes!("../data/icons/rusty.svg");
@@ -76,6 +80,38 @@ fn install_icon() {
         gtk::IconTheme::for_display(&display).add_search_path(&base);
     }
     gtk::Window::set_default_icon_name("rusty");
+}
+
+/// `rusty --update`: the menu's update, for a terminal (or a cron job).
+fn update_from_terminal() -> glib::ExitCode {
+    let current = env!("CARGO_PKG_VERSION");
+    match updates::check() {
+        updates::Check::Newer(rel) => {
+            println!("Updating Rusty {current} to {}…", rel.version);
+            match updates::install(&rel) {
+                Ok(exe) => {
+                    println!("Installed Rusty {} at {}. Restart Rusty to use it.", rel.version, exe.display());
+                    glib::ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("rusty: {e}");
+                    glib::ExitCode::FAILURE
+                }
+            }
+        }
+        updates::Check::UpToDate => {
+            println!("Rusty {current} is the latest release.");
+            glib::ExitCode::SUCCESS
+        }
+        updates::Check::NoReleases => {
+            println!("No release has been published yet.");
+            glib::ExitCode::SUCCESS
+        }
+        updates::Check::Failed(e) => {
+            eprintln!("rusty: couldn't check for updates: {e}");
+            glib::ExitCode::FAILURE
+        }
+    }
 }
 
 fn main() -> glib::ExitCode {
@@ -101,10 +137,21 @@ fn main() -> glib::ExitCode {
         "Hand folders back to Thunar if Rusty is the default, and exit",
         None,
     );
+    app.add_main_option(
+        "update",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Install the latest release if it's newer, and exit",
+        None,
+    );
     app.connect_handle_local_options(|_, opts| {
         if opts.contains("version") {
             println!("rusty {}", env!("CARGO_PKG_VERSION"));
             return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+        }
+        if opts.contains("update") {
+            return std::ops::ControlFlow::Break(update_from_terminal());
         }
         let problems = if opts.contains("set-default") {
             integration::make_default()

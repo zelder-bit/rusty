@@ -131,6 +131,10 @@ pub struct Settings {
     pub window: (i32, i32),
     /// Use the window manager's (xfwm4) title bar instead of a GTK header bar.
     pub system_titlebar: bool,
+    /// Look for a new release (at most daily) when Rusty starts.
+    pub auto_update_check: bool,
+    /// When that check last ran (Unix seconds).
+    pub last_update_check: i64,
 }
 
 impl Default for Settings {
@@ -144,6 +148,8 @@ impl Default for Settings {
             sort_reverse: false,
             window: (1100, 700),
             system_titlebar: true,
+            auto_update_check: true,
+            last_update_check: 0,
         }
     }
 }
@@ -186,6 +192,7 @@ mod tests {
         assert_eq!(s.sort, SortKey::Size);
         assert_eq!(s.view, View::List);
         assert!(s.system_titlebar);
+        assert!(s.auto_update_check);
         let s: Settings = serde_json::from_str(r##"{"accent":"#C62845"}"##).unwrap();
         assert_eq!(s.accent, Accent::Hex("#c62845".into()));
         let s: Settings = serde_json::from_str(r##"{"accent":"red; } * { color: x"}"##).unwrap();
