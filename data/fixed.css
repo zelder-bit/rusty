@@ -12,4 +12,7 @@ centerbox, windowhandle, listview, gridview, columnview, list, row, cell,
 flowbox, flowboxchild, label, image, picture {
   background-color: transparent;
 }
+/* A MenuButton's outer node (the header's Personalize and Menu buttons):
+   Rusty styles the inner button, so the wrapper must stay bare. */
+menubutton { background-color: transparent; border: none; box-shadow: none; outline: none; }
 selection { background-color: alpha(@rusty_accent, 0.35); }
