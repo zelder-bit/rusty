@@ -11,6 +11,7 @@ PREFIX="${PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin/rusty"
 APPS="$PREFIX/share/applications"
 HELPERS="$PREFIX/share/xfce4/helpers"
+ICONS="$PREFIX/share/icons/hicolor"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SET_DEFAULT=0
 UNINSTALL=0
@@ -35,7 +36,7 @@ set_helper() {  # set_helper <name>: XFCE Settings > Default Applications > File
 }
 
 if [ "$UNINSTALL" = 1 ]; then
-  rm -f "$BIN" "$APPS/rusty.desktop" "$HELPERS/rusty.desktop"
+  rm -f "$BIN" "$APPS/rusty.desktop" "$HELPERS/rusty.desktop" "$ICONS/scalable/apps/rusty.svg"
   if [ -f "$helpers_rc" ] && grep -q '^FileManager=rusty' "$helpers_rc"; then
     set_helper thunar
   fi
@@ -69,7 +70,9 @@ echo "Building (release)…"
 ( cd "$HERE" && cargo build --release --locked 2>/dev/null || cargo build --release )
 
 # ---- install
-mkdir -p "$(dirname "$BIN")" "$APPS" "$HELPERS"
+mkdir -p "$(dirname "$BIN")" "$APPS" "$HELPERS" "$ICONS/scalable/apps"
+install -m 644 "$HERE/data/icons/rusty.svg" "$ICONS/scalable/apps/rusty.svg"
+command -v gtk-update-icon-cache >/dev/null && [ -f "$ICONS/index.theme" ] && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
 install -m 755 "${CARGO_TARGET_DIR:-$HERE/target}/release/rusty" "$BIN"
 sed "s|@BIN@|$BIN|g" "$HERE/data/rusty.desktop.in" > "$APPS/rusty.desktop"
 sed "s|@BIN@|$BIN|g" "$HERE/data/rusty-helper.desktop.in" > "$HELPERS/rusty.desktop"

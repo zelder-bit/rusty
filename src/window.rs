@@ -138,7 +138,7 @@ impl Win {
             .title("Rusty")
             .default_width(w)
             .default_height(h)
-            .icon_name("system-file-manager")
+            .icon_name("rusty")
             .build();
         window.add_css_class("slate");
 
@@ -608,7 +608,7 @@ impl Win {
         let row = gtk::Box::builder().homogeneous(true).build();
         let cur_mode = shared().settings.borrow().mode.clone();
         let mut first: Option<gtk::ToggleButton> = None;
-        for (label, mode) in [("XFCE theme", "system"), ("Light", "light"), ("Dark", "dark")] {
+        for &(label, mode) in crate::style::MODES {
             let t = gtk::ToggleButton::with_label(label);
             if let Some(f) = &first {
                 t.set_group(Some(f));
@@ -664,9 +664,24 @@ impl Win {
     fn build_pane(self: &Rc<Self>) {
         clear_box(&self.pane);
         let mut buttons = vec![];
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        header.add_css_class("pane-header");
+        header.append(&gtk::Image::builder().icon_name("rusty").pixel_size(32).build());
         let title = gtk::Label::builder().label("Rusty").xalign(0.0).build();
         title.add_css_class("pane-title");
-        self.pane.append(&title);
+        header.append(&title);
+        self.pane.append(&header);
+
+        // Each location appears once, even if it is also a GTK/Thunar bookmark
+        // or a mount: compare by canonical path (or URI for non-local places).
+        let seen: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+        let key = |f: &gio::File| -> String {
+            match f.path() {
+                Some(p) => std::fs::canonicalize(&p).unwrap_or(p).to_string_lossy().into_owned(),
+                None => f.uri().trim_end_matches('/').to_string(),
+            }
+        };
+        let first_time = |f: &gio::File| seen.borrow_mut().insert(key(f));
 
         let section = |label: &str| {
             let l = gtk::Label::builder().label(label).xalign(0.0).build();
@@ -687,7 +702,14 @@ impl Win {
                 Some(i) => gtk::Image::from_gicon(i),
                 None => gtk::Image::from_icon_name(icon_name),
             };
-            row.append(&img);
+            img.set_pixel_size(16);
+            img.set_hexpand(true);
+            img.set_halign(gtk::Align::Center);
+            // Small accent square with a white glyph, like a mini tile.
+            let sq = gtk::Box::builder().width_request(28).height_request(28).valign(gtk::Align::Center).hexpand(false).build();
+            sq.add_css_class("pane-icon");
+            sq.append(&img);
+            row.append(&sq);
             row.append(&gtk::Label::builder().label(label).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).build());
             if let Some(ej) = eject {
                 let e = gtk::Button::builder().icon_name("media-eject-symbolic").tooltip_text("Eject").build();
@@ -723,6 +745,7 @@ impl Win {
 
         section("PLACES");
         let home = glib::home_dir();
+        first_time(&gio::File::for_path(&home));
         entry("Home", None, "user-home-symbolic", Some(gio::File::for_path(&home)), None, None, false);
         for (dir, icon) in [
             (glib::UserDirectory::Desktop, "user-desktop-symbolic"),
@@ -733,30 +756,42 @@ impl Win {
             (glib::UserDirectory::Videos, "folder-videos-symbolic"),
         ] {
             if let Some(p) = glib::user_special_dir(dir) {
-                let same = std::fs::canonicalize(&p).ok() == std::fs::canonicalize(&home).ok();
-                if p.is_dir() && !same {
+                if p.is_dir() && first_time(&gio::File::for_path(&p)) {
                     let label = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     entry(&label, None, icon, Some(gio::File::for_path(&p)), None, None, false);
                 }
             }
         }
-        entry("Trash", None, "user-trash-symbolic", Some(gio::File::for_uri("trash:///")), None, None, false);
+        let trash = gio::File::for_uri("trash:///");
+        first_time(&trash);
+        entry("Trash", None, "user-trash-symbolic", Some(trash), None, None, false);
 
-        let bms = integration::read_bookmarks();
-        if !bms.is_empty() {
+        // Bookmarks that aren't already shown above, and still exist (local ones).
+        let pins: Vec<(gio::File, String)> = integration::read_bookmarks()
+            .into_iter()
+            .filter(|(f, _)| f.path().is_none_or(|p| p.is_dir()))
+            .filter(|(f, _)| first_time(f))
+            .collect();
+        if !pins.is_empty() {
             section("PINNED");
-            for (f, label) in bms {
-                entry(&label, None, "folder-symbolic", Some(f), None, None, true);
+            for (f, label) in pins {
+                let icon = if f.path().is_some() { "folder-symbolic" } else { "folder-remote-symbolic" };
+                entry(&label, None, icon, Some(f), None, None, true);
             }
         }
 
         section("DEVICES");
-        entry("File System", None, "drive-harddisk-symbolic", Some(gio::File::for_path("/")), None, None, false);
+        let root_fs = gio::File::for_path("/");
+        first_time(&root_fs);
+        entry("File System", None, "drive-harddisk-symbolic", Some(root_fs), None, None, false);
         for mount in self.volume_monitor.mounts() {
             if mount.is_shadowed() {
                 continue;
             }
             let root = mount.root();
+            if !first_time(&root) {
+                continue;
+            }
             let ej: Option<Box<dyn Fn()>> = if mount.can_eject() || mount.can_unmount() {
                 let m = mount.clone();
                 let w = w.clone();
@@ -1421,6 +1456,18 @@ impl Win {
             s3.append(Some("Open Terminal Here"), Some("win.open-terminal-selected"));
             m.append_section(None, &s3);
         }
+        let all_local = !items.is_empty() && items.iter().all(|i| i.local_path.is_some());
+        if all_local {
+            let sa = gio::Menu::new();
+            let fmts = gio::Menu::new();
+            fmts.append(Some("Zip archive (.zip)"), Some("win.compress::zip"));
+            fmts.append(Some("Tarball (.tar.gz)"), Some("win.compress::tar.gz"));
+            sa.append_submenu(Some("Compress"), &fmts);
+            if items.iter().all(|i| !i.is_dir && crate::archive::can_extract(&i.name)) {
+                sa.append(Some("Extract Here"), Some("win.extract"));
+            }
+            m.append_section(None, &sa);
+        }
         let s4 = gio::Menu::new();
         s4.append(Some("Move to Trash"), Some("win.trash"));
         s4.append(Some("Delete Permanently…"), Some("win.delete"));
@@ -1554,7 +1601,15 @@ impl Win {
             );
         });
 
+        self.add_act("extract", |s| s.act_extract());
         let w = self.weak();
+        let cz = gio::SimpleAction::new("compress", Some(glib::VariantTy::STRING));
+        cz.connect_activate(glib::clone!(#[strong] w, move |_, p| {
+            let s = up!(w);
+            let Some(fmt) = p.and_then(|p| p.get::<String>()).and_then(|f| crate::archive::Format::from_id(&f)) else { return };
+            s.act_compress(fmt);
+        }));
+        self.window.add_action(&cz);
         let ow = gio::SimpleAction::new("open-with", Some(glib::VariantTy::STRING));
         ow.connect_activate(glib::clone!(#[strong] w, move |_, p| {
             let s = up!(w);
@@ -1830,6 +1885,62 @@ impl Win {
         );
     }
 
+    fn act_compress(self: &Rc<Self>, fmt: crate::archive::Format) {
+        let items = self.selected_items();
+        let paths: Vec<PathBuf> = items.iter().filter_map(|i| i.local_path.clone()).collect();
+        if paths.is_empty() || paths.len() != items.len() {
+            return;
+        }
+        let cur = self.cur();
+        let name = crate::archive::suggested_name(&paths, fmt);
+        let dest = fileops::unique_child(&cur, &name, false);
+        let Some(dest_path) = dest.path() else { return };
+        let dest_name = dest_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.st.borrow_mut().pending_select = Some(HashSet::from([dest_name.clone()]));
+        self.show_banner(&format!("Compressing to “{dest_name}”…"), false);
+        self.run_op(
+            move || match crate::archive::compress(&paths, &dest_path, fmt) {
+                Ok(()) => vec![],
+                Err(e) => vec![format!("Couldn't compress: {e}")],
+            },
+            format!("Created “{dest_name}”"),
+        );
+    }
+
+    fn act_extract(self: &Rc<Self>) {
+        let jobs: Vec<(PathBuf, PathBuf, String)> = self
+            .selected_items()
+            .into_iter()
+            .filter(|i| !i.is_dir)
+            .filter_map(|i| {
+                let src = i.local_path.clone()?;
+                let stem = crate::archive::strip_archive_ext(&i.name)?.to_string();
+                let parent = i.file().parent()?;
+                let dest = fileops::unique_child(&parent, &stem, false).path()?;
+                let dname = dest.file_name()?.to_string_lossy().into_owned();
+                Some((src, dest, dname))
+            })
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        self.st.borrow_mut().pending_select = Some(jobs.iter().map(|j| j.2.clone()).collect());
+        let msg = if jobs.len() == 1 { format!("Extracted to “{}”", jobs[0].2) } else { format!("Extracted {} archives", jobs.len()) };
+        self.show_banner("Extracting…", false);
+        self.run_op(
+            move || {
+                jobs.iter()
+                    .filter_map(|(src, dest, _)| {
+                        crate::archive::extract(src, dest).err().map(|e| {
+                            format!("{}: {e}", src.file_name().unwrap_or_default().to_string_lossy())
+                        })
+                    })
+                    .collect()
+            },
+            msg,
+        );
+    }
+
     fn act_bookmark(self: &Rc<Self>, folder: &gio::File) {
         if integration::add_bookmark(folder) {
             for win in shared().windows.borrow().iter() {
@@ -1970,6 +2081,7 @@ fn add_drag_source(widget: &impl IsA<gtk::Widget>, li: &gtk::ListItem, weak: &We
 fn tile_setup(li: &gtk::ListItem, weak: &Weak<Win>) {
     let ov = gtk::Overlay::new();
     ov.add_css_class("tile");
+    ov.set_overflow(gtk::Overflow::Hidden); // clip thumbnails to rounded tiles (Aero)
     let base = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     base.set_size_request(TILE, TILE);
     ov.set_child(Some(&base));
@@ -2051,7 +2163,7 @@ pub fn register_app_actions(app: &gtk::Application) {
             .program_name("Rusty")
             .version(env!("CARGO_PKG_VERSION"))
             .comments("A flat, tile-based file manager for XFCE")
-            .logo_icon_name("system-file-manager")
+            .logo_icon_name("rusty")
             .license_type(gtk::License::MitX11)
             .modal(true)
             .build();

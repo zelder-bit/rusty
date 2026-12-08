@@ -5,6 +5,7 @@
 use gtk::{gdk, CssProvider};
 
 const TEMPLATE: &str = include_str!("../data/style.css");
+const AERO: &str = include_str!("../data/aero.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
     ("Cobalt", "#1f6fd1"),
@@ -61,21 +62,37 @@ const SYSTEM: Palette = Palette {
     border: "alpha(@theme_fg_color, 0.12)",
 };
 
+/// Glossy sky-and-glass mode; data/aero.css layers the gloss on top.
+const AERO_PALETTE: Palette = Palette {
+    bg: "#eef8ff",
+    fg: "#10314a",
+    fg_dim: "#4f7591",
+    pane_bg: "rgba(255,255,255,0.6)",
+    surface: "#ffffff",
+    hover: "rgba(80,170,230,0.12)",
+    border: "rgba(70,130,180,0.35)",
+};
+
+pub const MODES: &[(&str, &str)] = &[("XFCE theme", "system"), ("Light", "light"), ("Dark", "dark"), ("Aero", "aero")];
+
 pub fn build_css(accent: &str, mode: &str) -> String {
     let p = match mode {
+        "aero" => &AERO_PALETTE,
         "dark" => &DARK,
         "light" => &LIGHT,
         _ => &SYSTEM,
     };
     // "theme" = the GTK theme's selection colour; otherwise a hex colour.
-    let accent = if accent == "theme" {
+    let accent = if accent == "theme" && mode == "aero" {
+        "#2a8fd6"
+    } else if accent == "theme" {
         "@theme_selected_bg_color"
     } else if accent.starts_with('#') && accent.len() <= 9 && accent[1..].chars().all(|c| c.is_ascii_hexdigit()) {
         accent
     } else {
         ACCENTS[0].1
     };
-    TEMPLATE
+    let css = TEMPLATE
         .replace("@@accent@@", accent)
         .replace("@@bg@@", p.bg)
         .replace("@@fg_dim@@", p.fg_dim)
@@ -83,7 +100,8 @@ pub fn build_css(accent: &str, mode: &str) -> String {
         .replace("@@pane_bg@@", p.pane_bg)
         .replace("@@surface@@", p.surface)
         .replace("@@hover@@", p.hover)
-        .replace("@@border@@", p.border)
+        .replace("@@border@@", p.border);
+    if mode == "aero" { css + AERO } else { css }
 }
 
 pub fn apply(provider: &CssProvider, accent: &str, mode: &str) {

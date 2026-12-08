@@ -1,0 +1,199 @@
+/* ==========================================================================
+   Aero mode: a glossy, sky-and-glass take on the tile layout.
+   Appended after style.css, so these rules win where they overlap.
+   Original artwork: CSS gradients only, no bitmaps.
+   ========================================================================== */
+
+@define-color aero_sky_top #bfe6fb;
+@define-color aero_sky_bottom #eef8ff;
+@define-color aero_glass_hi rgba(255,255,255,0.85);
+@define-color aero_glass_lo rgba(205,232,250,0.55);
+@define-color aero_edge rgba(70,130,180,0.45);
+@define-color aero_text #10314a;
+
+/* Sky backdrop with soft aurora swooshes and a green hill glow */
+window.slate {
+  color: @aero_text;
+  background-color: @aero_sky_bottom;
+  background-image:
+    radial-gradient(ellipse 60% 22% at 78% 18%, rgba(255,255,255,0.75), transparent),
+    radial-gradient(ellipse 90% 30% at 20% 102%, rgba(120,214,140,0.38), transparent),
+    radial-gradient(ellipse 70% 40% at 105% 70%, rgba(80,190,230,0.25), transparent),
+    linear-gradient(to bottom, @aero_sky_top, @aero_sky_bottom 55%, #ffffff);
+}
+
+/* Glass toolbar */
+window.slate headerbar {
+  background-image: linear-gradient(to bottom,
+      rgba(255,255,255,0.92) 0%, rgba(232,246,255,0.75) 48%,
+      rgba(196,228,248,0.70) 52%, rgba(214,238,252,0.80) 100%);
+  border-bottom: 1px solid @aero_edge;
+  box-shadow: inset 0 -1px rgba(255,255,255,0.8);
+}
+window.slate headerbar button {
+  border-radius: 5px;
+  color: @aero_text;
+}
+window.slate headerbar button:hover {
+  background-image: linear-gradient(to bottom, #f4fbff, #d8effd 49%, #bfe3fa 50%, #d6f0ff);
+  box-shadow: inset 0 0 0 1px rgba(60,140,200,0.55), 0 0 6px rgba(90,190,255,0.6);
+}
+window.slate headerbar button:checked {
+  background-image: linear-gradient(to bottom, #d9f1ff, #9fd6f7 49%, #79c2ee 50%, #a5ddfb);
+  color: @aero_text;
+  box-shadow: inset 0 1px 2px rgba(0,60,110,0.35), inset 0 0 0 1px rgba(40,110,170,0.6);
+}
+window.slate headerbar button:checked .persona-dot { background-color: @slate_accent; }
+
+/* Glossy orb navigation buttons */
+window.slate headerbar button.nav {
+  border: 1px solid #2d6fa3;
+  border-radius: 999px;
+  color: white;
+  background-image:
+    radial-gradient(circle at 50% 120%, rgba(120,220,255,0.9), transparent 60%),
+    linear-gradient(to bottom, #7cc3f0 0%, #3a8fd0 48%, #1f6fb3 52%, #2a86c8 100%);
+  box-shadow: inset 0 1px rgba(255,255,255,0.7), 0 1px 3px rgba(0,40,80,0.35);
+  min-width: 30px; min-height: 30px;
+}
+window.slate headerbar button.nav:hover {
+  border-color: #1e5d8f;
+  background-image:
+    radial-gradient(circle at 50% 120%, rgba(150,240,255,1), transparent 65%),
+    linear-gradient(to bottom, #9ad6fb 0%, #4ea4e2 48%, #2a80c6 52%, #3e9ada 100%);
+  box-shadow: inset 0 1px rgba(255,255,255,0.8), 0 0 8px rgba(80,200,255,0.8);
+}
+window.slate headerbar button.nav:disabled {
+  border-color: rgba(60,100,140,0.35);
+  background-image: linear-gradient(to bottom, #e9f3fa, #cfe0ec 49%, #c2d6e6 50%, #d4e4ef);
+  color: rgba(16,49,74,0.35);
+  opacity: 1;
+}
+
+/* Frosted-glass navigation pane */
+window.slate .pane {
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.72), rgba(222,241,253,0.55));
+  border-right: 1px solid rgba(255,255,255,0.9);
+  box-shadow: inset -1px 0 rgba(70,130,180,0.25);
+}
+window.slate .pane-section { color: #3d6d8f; }
+window.slate .pane button { border-radius: 4px; color: @aero_text; }
+window.slate .pane button:hover {
+  background-image: linear-gradient(to bottom, rgba(240,250,255,0.95), rgba(205,235,252,0.9));
+  box-shadow: inset 0 0 0 1px rgba(110,180,225,0.7);
+}
+window.slate .pane button.active {
+  color: @aero_text;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, #e6f6ff, #c4e7fb 50%, #b0ddf8 51%, #cdeeff);
+  box-shadow: inset 0 0 0 1px rgba(60,140,200,0.75), 0 0 5px rgba(100,200,255,0.5);
+}
+window.slate .pane-icon {
+  border-radius: 5px;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0.1) 50%, transparent 51%);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15);
+}
+window.slate .pane button.active .pane-icon { background-color: @slate_accent; }
+
+/* Headings get a subtle engraved glow */
+window.slate .heading { color: #0d3b5e; text-shadow: 0 1px rgba(255,255,255,0.9); }
+window.slate .crumbs button { border-radius: 3px; color: #3d6d8f; }
+window.slate .crumbs button.current { color: @aero_text; }
+window.slate .crumbs entry, window.slate .searchbar entry {
+  border-radius: 4px;
+  background-color: rgba(255,255,255,0.9);
+  border: 1px solid rgba(90,140,180,0.6);
+  box-shadow: inset 0 1px 2px rgba(0,40,80,0.15);
+}
+
+/* Glossy rounded tiles */
+window.slate .tile {
+  border-radius: 7px;
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.12) 48%, transparent 49%),
+    radial-gradient(ellipse 80% 45% at 50% 105%, rgba(255,255,255,0.35), transparent);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.18), inset 0 1px rgba(255,255,255,0.7), 0 2px 4px rgba(0,50,90,0.25);
+}
+window.slate gridview.tiles > child { border-radius: 9px; }
+window.slate gridview.tiles > child:hover .tile {
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.8), 0 0 10px rgba(80,200,255,0.85);
+}
+window.slate gridview.tiles > child:selected .tile {
+  box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 2px #39a7ea, 0 0 12px rgba(57,167,234,0.9);
+}
+window.slate .tile .tile-name { text-shadow: 0 1px 2px rgba(0,0,0,0.55); }
+window.slate .tile .tile-name.on-image {
+  background-image: linear-gradient(to bottom, rgba(0,30,60,0.25), rgba(0,30,60,0.7));
+  background-color: transparent;
+}
+
+/* Details list: Explorer-style soft blue selection */
+window.slate columnview.details > listview > row { border-radius: 3px; }
+window.slate columnview.details > listview > row:hover {
+  background-image: linear-gradient(to bottom, rgba(245,251,255,0.95), rgba(222,240,252,0.95));
+  box-shadow: inset 0 0 0 1px rgba(150,205,240,0.9);
+}
+window.slate columnview.details > listview > row:selected {
+  color: @aero_text;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, #e3f4ff, #c3e6fc);
+  box-shadow: inset 0 0 0 1px #7dc2ec;
+}
+window.slate columnview.details > listview > row:selected image { color: white; }
+window.slate columnview.details > listview > row:selected .dim { color: #3d6d8f; }
+window.slate .square-icon {
+  border-radius: 4px;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0.1) 50%, transparent 51%);
+}
+
+/* Status bar and banner as glass strips */
+window.slate .statusbar {
+  color: #3d6d8f;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.65), rgba(214,236,250,0.75));
+  border-top: 1px solid rgba(255,255,255,0.9);
+  box-shadow: inset 0 1px rgba(70,130,180,0.3);
+}
+window.slate .banner {
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.35), transparent 50%);
+  text-shadow: 0 1px 1px rgba(0,0,0,0.35);
+}
+
+/* Menus and popovers: light glass */
+window.slate popover > contents, window.slate-dialog {
+  border-radius: 6px;
+  background-image: linear-gradient(to bottom, #fbfdff, #e9f4fc);
+  border: 1px solid rgba(70,130,180,0.55);
+  color: @aero_text;
+}
+window.slate popover.menu modelbutton:hover, window.slate popover.menu modelbutton:selected {
+  color: @aero_text;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, #eef8ff, #cbe9fc);
+  box-shadow: inset 0 0 0 1px #8ccbf0;
+  border-radius: 3px;
+}
+window.slate-dialog {
+  border-top: none;
+  background-image: linear-gradient(to bottom, #d6efff 0px, #ffffff 70px, #f2f9ff);
+}
+window.slate-dialog .dialog-title { color: #0d3b5e; }
+window.slate-dialog button {
+  border-radius: 4px;
+  border: 1px solid #7a9cb8;
+  background-image: linear-gradient(to bottom, #fdfeff, #e8eef4 49%, #d9e3ec 50%, #ecf2f7);
+}
+window.slate-dialog button:hover { border-color: #3c99d8; box-shadow: 0 0 5px rgba(80,190,255,0.7); }
+window.slate-dialog button.suggested {
+  color: white;
+  border-color: #1f6aa5;
+  background-image: linear-gradient(to bottom, #78c0f0, #3a8fd0 49%, #2170b3 50%, #3c97d6);
+}
+window.slate-dialog button.destructive {
+  color: white;
+  border-color: #8f1d1d;
+  background-image: linear-gradient(to bottom, #f19a8f, #d84a3c 49%, #bb2f22 50%, #d4493b);
+}
+window.slate .swatch { border-radius: 4px; }
+window.slate .settings-box togglebutton { border-radius: 4px; }
+window.slate scrollbar slider { border-radius: 6px; background-image: linear-gradient(to right, #d8edfa, #a9d3ef); }

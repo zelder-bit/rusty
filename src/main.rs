@@ -1,5 +1,6 @@
 //! Rusty — a flat, tile-based file manager for XFCE.
 
+mod archive;
 mod dialog;
 mod fileops;
 mod integration;
@@ -54,6 +55,24 @@ pub fn new_window(app: &gtk::Application, folder: Option<gio::File>, select: Opt
     shared().windows.borrow_mut().push(win);
 }
 
+const ICON_SVG: &[u8] = include_bytes!("../data/icons/rusty.svg");
+
+/// Make the "rusty" icon available even when running uninstalled
+/// (install.sh also puts it in the hicolor theme for menus and panels).
+fn install_icon() {
+    let base = glib::user_cache_dir().join("rusty").join("icons");
+    let dir = base.join("hicolor").join("scalable").join("apps");
+    let file = dir.join("rusty.svg");
+    if std::fs::read(&file).ok().as_deref() != Some(ICON_SVG) {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(&file, ICON_SVG);
+    }
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::IconTheme::for_display(&display).add_search_path(&base);
+    }
+    gtk::Window::set_default_icon_name("rusty");
+}
+
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id(integration::APP_ID)
@@ -63,6 +82,7 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|app| {
         let sh = shared();
         style::install(&sh.provider);
+        install_icon();
         {
             let s = sh.settings.borrow();
             style::apply(&sh.provider, &s.accent, &s.mode);

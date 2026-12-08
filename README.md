@@ -5,6 +5,8 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 
 ![Rusty in tile view](docs/screenshot.png)
 
+![Rusty in Aero mode](docs/screenshot-aero.png)
+
 ## Features
 
 - **Tile view** (coloured by file type, image thumbnails) and **details view** (name, date, type, size)
@@ -12,9 +14,10 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 - Back / forward / up (also mouse side buttons), clickable breadcrumbs, typed locations (`Ctrl+L`, `~/…`, `smb://…`, `sftp://…`)
 - **Filter as you type** in the current folder
 - **File operations**: open, open with, new folder, rename, cut/copy/paste (clipboard compatible with Thunar), drag and drop, move to Trash, restore, delete, empty Trash, open terminal here, copy path
+- **Compress** to .zip or .tar.gz and **Extract Here** for .zip, .tar, .tar.gz (built in, no extra tools needed)
 - Sort by name (natural order), date, size or type; show/hide hidden files
 - Live refresh when the folder changes
-- **Personalize**: accent colour (or the XFCE theme's own), XFCE theme / light / dark mode, XFCE or built-in title bar
+- **Personalize**: accent colour (or the XFCE theme's own), XFCE theme / Light / Dark / **Aero** (glossy sky-and-glass look) modes, XFCE or built-in title bar
 
 ## XFCE integration
 

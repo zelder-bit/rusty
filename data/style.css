@@ -41,35 +41,35 @@ window.slate headerbar button.nav:disabled { border-color: @@fg_dim@@; }
 /* ---------- navigation pane ---------- */
 .pane {
   background-color: @@pane_bg@@;
-  padding: 10px 0;
+  padding: 8px 0 12px 0;
 }
+.pane-header { padding: 10px 18px 12px 18px; }
 .pane-title {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 300;
-  padding: 6px 20px 14px 20px;
 }
 .pane-section {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 1.2px;
   color: @@fg_dim@@;
-  padding: 16px 20px 4px 20px;
+  padding: 18px 18px 6px 18px;
 }
 .pane button {
   background: transparent;
   border: none;
   box-shadow: none;
-  padding: 7px 20px;
+  border-radius: 0;
+  padding: 3px 12px;
+  margin: 1px 6px;
   color: @@fg@@;
-  border-left: 4px solid transparent;
 }
 .pane button:hover { background: @@hover@@; }
-.pane button.active {
-  border-left-color: @slate_accent;
-  background: @@hover@@;
-  font-weight: 600;
-}
-.pane button image { color: @slate_accent; }
+.pane button.active { background: @slate_accent; color: white; font-weight: 600; }
+.pane-icon { background-color: @slate_accent; }
+.pane-icon image { color: white; }
+.pane button.active .pane-icon { background-color: rgba(255,255,255,0.22); }
+.pane button button { padding: 0 4px; margin: 0; min-height: 0; color: inherit; }
 
 /* ---------- main area ---------- */
 .heading {

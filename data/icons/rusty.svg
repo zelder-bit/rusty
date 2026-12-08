@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Rusty</title>
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a3a17"/>
+      <stop offset="1" stop-color="#5c2410"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#d9773a"/>
+      <stop offset="0.45" stop-color="#b65622"/>
+      <stop offset="1" stop-color="#7d3313"/>
+    </linearGradient>
+    <linearGradient id="streak" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a1c0a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#4a1c0a" stop-opacity="0"/>
+    </linearGradient>
+    <!-- grainy corrosion texture -->
+    <filter id="corrode" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="7" result="noise"/>
+      <feColorMatrix in="noise" type="matrix"
+        values="0 0 0 0 0.30
+                0 0 0 0 0.11
+                0 0 0 0 0.03
+                0 0 0 -1.6 1.05" result="grain"/>
+      <feComposite in="grain" in2="SourceGraphic" operator="in"/>
+    </filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="1.6"/></filter>
+    <clipPath id="frontClip">
+      <path d="M10 44 H118 V108 a6 6 0 0 1 -6 6 H16 a6 6 0 0 1 -6 -6 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- shadow -->
+  <ellipse cx="64" cy="117" rx="52" ry="5" fill="#000" opacity="0.18"/>
+
+  <!-- back panel with tab -->
+  <path d="M10 26 a6 6 0 0 1 6 -6 H46 l9 9 H112 a6 6 0 0 1 6 6 V100 H10 Z" fill="url(#back)"/>
+  <path d="M10 26 a6 6 0 0 1 6 -6 H46 l9 9 H112 a6 6 0 0 1 6 6 V100 H10 Z" fill="#000" filter="url(#corrode)" opacity="0.5"/>
+
+  <!-- paper sheet peeking out -->
+  <rect x="20" y="34" width="88" height="20" fill="#e9dccb"/>
+  <rect x="20" y="34" width="88" height="20" fill="#000" filter="url(#corrode)" opacity="0.25"/>
+  <rect x="26" y="40" width="40" height="3" fill="#b9a68f"/>
+
+  <!-- front panel -->
+  <g clip-path="url(#frontClip)">
+    <rect x="10" y="44" width="108" height="70" fill="url(#front)"/>
+    <!-- corrosion grain -->
+    <rect x="10" y="44" width="108" height="70" fill="#000" filter="url(#corrode)" opacity="0.75"/>
+    <!-- rust blotches -->
+    <g filter="url(#soft)">
+      <ellipse cx="30" cy="62" rx="11" ry="7" fill="#5e230c" opacity="0.55"/>
+      <ellipse cx="84" cy="96" rx="15" ry="8" fill="#5e230c" opacity="0.5"/>
+      <ellipse cx="100" cy="58" rx="7" ry="5" fill="#f0a061" opacity="0.55"/>
+      <ellipse cx="52" cy="88" rx="9" ry="5" fill="#ef9250" opacity="0.45"/>
+      <ellipse cx="22" cy="104" rx="9" ry="6" fill="#4a1c0a" opacity="0.55"/>
+    </g>
+    <!-- drip streaks from the top edge -->
+    <rect x="38" y="44" width="4" height="34" fill="url(#streak)"/>
+    <rect x="71" y="44" width="3" height="24" fill="url(#streak)"/>
+    <rect x="96" y="44" width="5" height="40" fill="url(#streak)"/>
+    <!-- top highlight edge -->
+    <rect x="10" y="44" width="108" height="3" fill="#f2a46a" opacity="0.8"/>
+    <!-- pitting -->
+    <g fill="#3d1607" opacity="0.7">
+      <circle cx="61" cy="60" r="1.4"/><circle cx="66" cy="63" r="0.9"/><circle cx="90" cy="72" r="1.2"/>
+      <circle cx="27" cy="83" r="1"/><circle cx="108" cy="100" r="1.5"/><circle cx="47" cy="104" r="1.1"/>
+    </g>
+  </g>
+
+  <!-- rivets -->
+  <g>
+    <circle cx="18" cy="52" r="2.6" fill="#5c2410"/><circle cx="17.4" cy="51.4" r="1.1" fill="#e79359"/>
+    <circle cx="110" cy="52" r="2.6" fill="#5c2410"/><circle cx="109.4" cy="51.4" r="1.1" fill="#e79359"/>
+    <circle cx="18" cy="106" r="2.6" fill="#5c2410"/><circle cx="17.4" cy="105.4" r="1.1" fill="#e79359"/>
+    <circle cx="110" cy="106" r="2.6" fill="#5c2410"/><circle cx="109.4" cy="105.4" r="1.1" fill="#e79359"/>
+  </g>
+
+  <!-- worn label plate -->
+  <rect x="48" y="72" width="32" height="14" fill="#3f1909" opacity="0.35"/>
+  <rect x="48" y="72" width="32" height="2" fill="#f2a46a" opacity="0.35"/>
+</svg>
