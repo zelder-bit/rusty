@@ -7,6 +7,12 @@ window.rusty, window.rusty-dialog {
 
 window.rusty * { border-radius: 0; }
 
+/* A user stylesheet (~/.config/gtk-4.0/gtk.css) can paint containers and text
+   Rusty doesn't otherwise style; keep them neutral so the mode's colours show.
+   Plain element selectors, so every Rusty rule below still wins. */
+viewport, stack, scrolledwindow, listview, gridview, columnview, list, row { background: none; }
+label, image { color: inherit; }
+
 /* ---------- header bar ---------- */
 window.rusty headerbar {
   background: @@bg@@;

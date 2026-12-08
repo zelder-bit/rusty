@@ -137,10 +137,15 @@ pub fn apply(provider: &CssProvider, accent: &Accent, mode: Mode) {
     }
 }
 
+/// Above `~/.config/gtk-4.0/gtk.css` (USER priority): dark GTK themes often
+/// install a stylesheet there, and at APPLICATION priority it beat Rusty's own
+/// colours, leaving Light mode with dark panes and unreadable text.
+const PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_USER + 1;
+
 pub fn install(provider: &CssProvider) {
     if let Some(display) = gdk::Display::default() {
         #[allow(deprecated)]
-        gtk::style_context_add_provider_for_display(&display, provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        gtk::style_context_add_provider_for_display(&display, provider, PRIORITY);
     }
 }
 
