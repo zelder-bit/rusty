@@ -70,12 +70,12 @@ impl Win {
             s.loc_entry.grab_focus();
         });
         self.add_act("search", |s| s.btn_search.set_active(!s.btn_search.is_active()));
-        self.add_act("new-window", |s| new_window(&s.app, Some(s.cur()), None));
+        self.add_act("new-window", |s| new_window(&s.app, Some(s.cur()), Select::none()));
         self.add_act("new-folder", |s| s.act_new_folder());
         self.add_act("open", |s| s.act_open());
         self.add_act("open-new-window", |s| {
             for it in s.selected_items().into_iter().filter(|i| i.is_dir) {
-                new_window(&s.app, Some(it.location()), None);
+                new_window(&s.app, Some(it.location()), Select::none());
             }
         });
         self.add_act("open-terminal", |s| s.open_terminal(&s.cur()));
@@ -196,7 +196,7 @@ impl Win {
         }
         for it in &items {
             if it.is_dir {
-                new_window(&self.app, Some(it.location()), None);
+                new_window(&self.app, Some(it.location()), Select::none());
             } else {
                 self.open_item(it, None);
             }
@@ -500,6 +500,8 @@ fn restart(app: &gtk::Application, exe: &std::path::Path) {
         .spawn();
     if spawned.is_ok() {
         app.activate_action("quit", None);
+        // A `--daemon` instance stays up without windows; this one must exit.
+        app.quit();
     }
 }
 

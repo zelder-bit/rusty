@@ -25,6 +25,7 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 
 - Installs an XFCE helper, so Rusty shows up in **Settings › Default Applications › Utilities › File Manager**
 - `--set-default` (or *Personalize › Make Rusty my default file manager*) sets it for `inode/directory` via xdg-mime and as XFCE's preferred file manager, so folders opened from the panel, menus, `exo-open` and other apps open in Rusty
+- **Show in folder**: Rusty implements `org.freedesktop.FileManager1`, the D-Bus interface Firefox, Chromium and the desktop portal (snap/Flatpak apps) use for "Show in folder" / "Open containing folder". Making Rusty the default adds a D-Bus activation file in `~/.local/share/dbus-1/services` (it overrides Thunar's) and a login item, `rusty --daemon`, that keeps Rusty running in the background and asks XFCE's idle Thunar daemon to step aside. Delete `~/.config/autostart/rusty-daemon.desktop` if you'd rather not run the daemon; `--unset-default` removes both
 - **Theming**: by default Rusty follows your XFCE appearance settings: GTK theme colours, icon theme, font, and light/dark. It uses xfwm4's window title bar so the frame matches your window manager theme.
 
 ### Theming limits
