@@ -1,0 +1,244 @@
+/* ==========================================================================
+   Retro mode: a mid-90s desktop. Teal backdrop, grey bevelled blocks,
+   navy title strips and highlights, the 16-colour VGA palette for tiles.
+   Original CSS only: no bitmaps, no bundled fonts.
+   Appended after style.css, so these rules win where they overlap.
+
+   Bevels are four inset shadows: a raised block is light on the top left
+   and dark on the bottom right; a sunken one is the other way round.
+   ========================================================================== */
+
+@define-color retro_face #c0c0c0;
+@define-color retro_light #dfdfdf;
+@define-color retro_shadow #808080;
+@define-color retro_navy #000080;
+
+window.rusty * { transition: none; }
+
+/* The teal "desktop" shows around grey panels */
+window.rusty { background-color: @@bg@@; background-image: none; }
+
+/* ---------- toolbar ---------- */
+window.rusty headerbar {
+  background-color: @retro_face;
+  background-image: none;
+  border-bottom: 1px solid #000000;
+  box-shadow: inset 1px 1px #ffffff, inset -1px -1px @retro_shadow;
+  min-height: 40px;
+}
+window.rusty headerbar button,
+window.rusty-dialog button,
+window.rusty .settings-box togglebutton,
+window.rusty .settings-box > button {
+  background-color: @retro_face;
+  background-image: none;
+  color: #000000;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+  margin: 0 1px;
+  min-width: 32px; min-height: 30px;
+}
+window.rusty headerbar button:hover,
+window.rusty-dialog button:hover,
+window.rusty .settings-box togglebutton:hover { background-color: #c8c8c8; }
+window.rusty headerbar button:active,
+window.rusty-dialog button:active,
+window.rusty .settings-box togglebutton:active {
+  box-shadow: inset 1px 1px #000000, inset -1px -1px #ffffff, inset 2px 2px @retro_shadow, inset -2px -2px @retro_light;
+  padding-top: 1px; padding-left: 1px;
+}
+/* Latched toggles sit pressed in, on a light dither-like face */
+window.rusty headerbar button:checked,
+window.rusty .settings-box togglebutton:checked {
+  color: #000000;
+  background-color: #e4e4e4;
+  background-image: none;
+  box-shadow: inset 1px 1px #000000, inset -1px -1px #ffffff, inset 2px 2px @retro_shadow, inset -2px -2px @retro_light;
+}
+window.rusty headerbar button:checked .persona-dot { background-color: @rusty_accent; }
+window.rusty headerbar button:disabled { color: @retro_shadow; opacity: 1; text-shadow: 1px 1px #ffffff; }
+window.rusty headerbar button:disabled image { -gtk-icon-shadow: 1px 1px #ffffff; }
+
+/* Navigation: square bevelled buttons, not orbs */
+window.rusty headerbar button.nav {
+  border: none;
+  border-radius: 0;
+  min-width: 30px; min-height: 28px;
+  margin: 0 1px;
+}
+window.rusty headerbar button.nav:hover { background-color: #c8c8c8; color: #000000; }
+
+/* ---------- panels: grey raised blocks on the teal ---------- */
+window.rusty .pane, window.rusty .main {
+  background-color: @retro_face;
+  background-image: none;
+  border: none;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+}
+window.rusty .pane { margin: 8px 0 8px 8px; padding: 0 3px 8px 3px; }
+window.rusty .main { margin: 8px; padding: 3px; }
+
+window.rusty .pane-header {
+  background-color: @retro_navy;
+  margin: 3px 0 4px 0;
+  padding: 4px 10px;
+}
+window.rusty .pane-title { color: #ffffff; font-size: 15px; font-weight: 700; }
+window.rusty .pane-section {
+  color: #000000;
+  font-size: 11px;
+  letter-spacing: 0;
+  padding: 12px 12px 4px 12px;
+}
+window.rusty .pane button { margin: 0 4px; padding: 2px 8px; color: #000000; }
+window.rusty .pane button:hover { background-color: transparent; text-decoration: underline; }
+window.rusty .pane button.active { background-color: @retro_navy; color: #ffffff; font-weight: 400; }
+window.rusty .pane-icon {
+  box-shadow: inset -1px -1px #000000, inset 1px 1px rgba(255,255,255,0.6);
+}
+window.rusty .pane button.active .pane-icon { background-color: @rusty_accent; box-shadow: 0 0 0 1px #ffffff; }
+
+/* The folder name becomes a navy title strip */
+window.rusty .heading {
+  background-color: @retro_navy;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  padding: 4px 10px;
+}
+window.rusty .crumbs { padding: 6px 4px 6px 4px; }
+window.rusty .crumbs button { color: #000000; border-radius: 0; }
+window.rusty .crumbs button:hover { color: @retro_navy; text-decoration: underline; }
+window.rusty .crumbs button.current { color: #000000; }
+window.rusty .crumbs .sep { color: @retro_shadow; }
+window.rusty .crumbs entry, window.rusty .searchbar entry, window.rusty-dialog entry {
+  background-color: #ffffff;
+  color: #000000;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset 1px 1px @retro_shadow, inset -1px -1px #ffffff, inset 2px 2px #000000, inset -2px -2px @retro_light;
+}
+window.rusty .searchbar { padding: 0 4px 6px 4px; }
+
+/* The file area is a white sunken well */
+window.rusty .view {
+  background-color: #ffffff;
+  box-shadow: inset 1px 1px @retro_shadow, inset -1px -1px #ffffff, inset 2px 2px #000000, inset -2px -2px @retro_light;
+  padding: 2px;
+}
+window.rusty .empty-label { color: @retro_shadow; }
+
+/* ---------- blocky tiles ---------- */
+window.rusty gridview.tiles { padding: 8px; }
+window.rusty .tile {
+  border-radius: 0;
+  box-shadow: inset -2px -2px rgba(0,0,0,0.55), inset 2px 2px rgba(255,255,255,0.45);
+}
+window.rusty gridview.tiles > child:hover .tile {
+  box-shadow: inset -2px -2px rgba(0,0,0,0.55), inset 2px 2px rgba(255,255,255,0.45), inset 0 0 0 3px rgba(255,255,255,0.25);
+}
+window.rusty gridview.tiles > child:selected .tile {
+  box-shadow: inset -2px -2px rgba(0,0,0,0.55), inset 2px 2px rgba(255,255,255,0.45);
+  outline: 1px dashed #000000;
+  outline-offset: 2px;
+}
+window.rusty gridview.tiles > child:selected .tile .tile-name {
+  background-color: @retro_navy;
+  color: #ffffff;
+}
+window.rusty .tile .tile-name { padding: 2px 6px; margin: 0 4px 6px 4px; }
+window.rusty .tile .tile-name.on-image { background-color: rgba(0,0,0,0.6); }
+
+/* The 16-colour VGA palette (folders keep the accent) */
+window.rusty .tile.kind-image, window.rusty .square-icon.kind-image { background-color: #008000; }
+window.rusty .tile.kind-video, window.rusty .square-icon.kind-video { background-color: #800000; }
+window.rusty .tile.kind-audio, window.rusty .square-icon.kind-audio { background-color: #808000; }
+window.rusty .tile.kind-document, window.rusty .square-icon.kind-document { background-color: #0000ff; }
+window.rusty .tile.kind-spreadsheet, window.rusty .square-icon.kind-spreadsheet { background-color: #008080; }
+window.rusty .tile.kind-presentation, window.rusty .square-icon.kind-presentation { background-color: #a85400; }
+window.rusty .tile.kind-pdf, window.rusty .square-icon.kind-pdf { background-color: #c00000; }
+window.rusty .tile.kind-archive, window.rusty .square-icon.kind-archive { background-color: #806000; }
+window.rusty .tile.kind-code, window.rusty .square-icon.kind-code { background-color: #404040; }
+window.rusty .tile.kind-text, window.rusty .square-icon.kind-text { background-color: #808080; }
+window.rusty .tile.kind-executable, window.rusty .square-icon.kind-executable { background-color: #800080; }
+window.rusty .tile.kind-other, window.rusty .square-icon.kind-other { background-color: #606060; }
+
+/* ---------- details list ---------- */
+window.rusty columnview.details { color: #000000; }
+window.rusty columnview.details header button {
+  background-color: @retro_face;
+  color: #000000;
+  font-size: 12px;
+  font-weight: 400;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+  padding: 3px 8px;
+}
+window.rusty columnview.details > listview > row { padding: 1px 0; }
+window.rusty columnview.details > listview > row:hover { background-color: transparent; }
+window.rusty columnview.details > listview > row:selected { background-color: @retro_navy; color: #ffffff; }
+window.rusty columnview.details > listview > row:selected .dim { color: #ffffff; }
+window.rusty .square-icon {
+  min-width: 22px; min-height: 22px;
+  box-shadow: inset -1px -1px rgba(0,0,0,0.55), inset 1px 1px rgba(255,255,255,0.45);
+}
+window.rusty .dim { color: #000000; }
+
+/* ---------- status bar: sunken fields ---------- */
+window.rusty .statusbar {
+  color: #000000;
+  border-top: none;
+  padding: 4px 2px 0 2px;
+}
+window.rusty .statusbar label {
+  padding: 1px 8px;
+  box-shadow: inset 1px 1px @retro_shadow, inset -1px -1px #ffffff;
+}
+window.rusty .banner { background-color: @retro_navy; color: #ffffff; font-weight: 400; }
+window.rusty .banner.error { background-color: #800000; }
+
+/* ---------- menus, popovers, dialogs, tooltips ---------- */
+window.rusty popover > contents, window.rusty-dialog {
+  background-color: @retro_face;
+  background-image: none;
+  color: #000000;
+  border: none;
+  border-radius: 0;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+}
+window.rusty popover > contents { padding: 3px; }
+window.rusty popover > arrow { background-color: @retro_face; }
+window.rusty popover modelbutton { padding: 4px 20px; }
+window.rusty popover modelbutton:hover,
+window.rusty popover.menu modelbutton:hover,
+window.rusty popover.menu modelbutton:selected { background-color: @retro_navy; color: #ffffff; }
+window.rusty-dialog { border-top: 22px solid @retro_navy; padding: 3px; }
+window.rusty-dialog .dialog-title { font-size: 18px; font-weight: 700; }
+window.rusty-dialog .dialog-body { color: #000000; }
+window.rusty-dialog button { min-width: 80px; min-height: 26px; }
+window.rusty-dialog button.suggested {
+  background-color: @retro_face;
+  color: #000000;
+  box-shadow: 0 0 0 1px #000000, inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+}
+window.rusty-dialog button.destructive { background-color: @retro_face; color: #800000; }
+tooltip {
+  background-color: #ffffe1;
+  color: #000000;
+  border: 1px solid #000000;
+  border-radius: 0;
+}
+window.rusty .swatch { box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff; }
+window.rusty .swatch.chosen { box-shadow: inset 0 0 0 2px #000000, inset 0 0 0 4px #ffffff; }
+window.rusty .settings-title { font-weight: 700; font-size: 15px; }
+
+/* Chunky bevelled scrollbars on a light trough */
+window.rusty scrollbar { background-color: @retro_light; }
+window.rusty scrollbar slider {
+  border-radius: 0;
+  min-width: 14px; min-height: 14px;
+  background-color: @retro_face;
+  background-image: none;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+}

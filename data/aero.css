@@ -1,199 +1,273 @@
 /* ==========================================================================
-   Aero mode: a glossy, sky-and-glass take on the tile layout.
+   Aero mode: Frutiger Aero. Glossy aqua glass and juicy colours over the
+   sky-and-hills painting from Aqua Fetch (Ben's own art, MIT, written to
+   @@aero_bg@@ by src/aero.rs).
    Appended after style.css, so these rules win where they overlap.
-   Original artwork: CSS gradients only, no bitmaps.
    ========================================================================== */
 
-@define-color aero_sky_top #bfe6fb;
-@define-color aero_sky_bottom #eef8ff;
-@define-color aero_glass_hi rgba(255,255,255,0.85);
-@define-color aero_glass_lo rgba(205,232,250,0.55);
-@define-color aero_edge rgba(70,130,180,0.45);
 @define-color aero_text @@fg@@;
+@define-color aero_edge rgba(40,120,180,0.45);
+@define-color aero_lime #5cc93a;
+@define-color aero_lime_dark #2f8f1c;
 
-/* Sky backdrop with soft aurora swooshes and a green hill glow */
+/* The painting fills the window; the panes float over it as glass */
 window.rusty {
   color: @aero_text;
-  background-color: @aero_sky_bottom;
-  background-image:
-    radial-gradient(ellipse 60% 22% at 78% 18%, rgba(255,255,255,0.75), transparent),
-    radial-gradient(ellipse 90% 30% at 20% 102%, rgba(120,214,140,0.38), transparent),
-    radial-gradient(ellipse 70% 40% at 105% 70%, rgba(80,190,230,0.25), transparent),
-    linear-gradient(to bottom, @aero_sky_top, @aero_sky_bottom 55%, #ffffff);
+  background-color: #8fd3f7;
+  background-image: url("file://@@aero_bg@@");
+  background-size: cover;
+  background-position: center 70%;
+  background-repeat: no-repeat;
 }
 
-/* Glass toolbar */
+/* ---------- glass toolbar ---------- */
 window.rusty headerbar {
+  background-color: transparent;
   background-image: linear-gradient(to bottom,
-      rgba(255,255,255,0.92) 0%, rgba(232,246,255,0.75) 48%,
-      rgba(196,228,248,0.70) 52%, rgba(214,238,252,0.80) 100%);
-  border-bottom: 1px solid @aero_edge;
-  box-shadow: inset 0 -1px rgba(255,255,255,0.8);
+      rgba(255,255,255,0.80) 0%, rgba(225,245,255,0.55) 49%,
+      rgba(170,222,250,0.42) 51%, rgba(205,238,255,0.55) 100%);
+  border-bottom: 1px solid rgba(255,255,255,0.85);
+  box-shadow: inset 0 -1px rgba(30,110,170,0.25), 0 1px 4px rgba(0,60,110,0.18);
 }
 window.rusty headerbar button {
-  border-radius: 5px;
+  border-radius: 999px;
   color: @aero_text;
 }
 window.rusty headerbar button:hover {
-  background-image: linear-gradient(to bottom, #f4fbff, #d8effd 49%, #bfe3fa 50%, #d6f0ff);
-  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.55), 0 0 6px alpha(@rusty_accent, 0.6);
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.95), rgba(220,244,255,0.85) 49%, rgba(170,222,250,0.85) 51%, rgba(215,242,255,0.9));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.9), 0 0 8px alpha(@rusty_accent, 0.7);
 }
 window.rusty headerbar button:checked {
-  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.85), mix(@rusty_accent, white, 0.6) 49%, mix(@rusty_accent, white, 0.45) 50%, mix(@rusty_accent, white, 0.65));
-  color: @aero_text;
-  box-shadow: inset 0 1px 2px alpha(shade(@rusty_accent, 0.5), 0.35), inset 0 0 0 1px alpha(shade(@rusty_accent, 0.8), 0.6);
+  color: white;
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0.15) 49%, transparent 51%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.25), @rusty_accent 60%, mix(@rusty_accent, white, 0.2));
+  box-shadow: inset 0 0 0 1px shade(@rusty_accent, 0.8), inset 0 1px rgba(255,255,255,0.8), 0 1px 3px rgba(0,50,90,0.35);
 }
-window.rusty headerbar button:checked .persona-dot { background-color: @rusty_accent; }
+window.rusty headerbar button:checked .persona-dot { background-color: white; }
 
-/* Glossy orb navigation buttons */
+/* Glossy bubble orbs for navigation */
 window.rusty headerbar button.nav {
-  border: 1px solid shade(@rusty_accent, 0.75);
+  border: 1px solid shade(@rusty_accent, 0.72);
   border-radius: 999px;
   color: white;
   background-image:
-    radial-gradient(circle at 50% 120%, alpha(mix(@rusty_accent, white, 0.5), 0.9), transparent 60%),
-    linear-gradient(to bottom, mix(@rusty_accent, white, 0.45) 0%, @rusty_accent 48%, shade(@rusty_accent, 0.82) 52%, shade(@rusty_accent, 0.95) 100%);
-  box-shadow: inset 0 1px rgba(255,255,255,0.7), 0 1px 3px rgba(0,40,80,0.35);
+    radial-gradient(ellipse 70% 45% at 50% 18%, rgba(255,255,255,0.95), rgba(255,255,255,0.25) 70%, transparent 72%),
+    radial-gradient(circle at 50% 115%, mix(@rusty_accent, #b8fff0, 0.55), transparent 62%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.35), @rusty_accent 55%, shade(@rusty_accent, 0.85));
+  box-shadow: inset 0 1px rgba(255,255,255,0.8), 0 2px 4px rgba(0,50,90,0.35);
   min-width: 30px; min-height: 30px;
 }
 window.rusty headerbar button.nav:hover {
-  border-color: shade(@rusty_accent, 0.65);
+  border-color: shade(@rusty_accent, 0.6);
+  box-shadow: inset 0 1px rgba(255,255,255,0.9), 0 0 10px alpha(@rusty_accent, 0.9), 0 0 3px #ffffff;
+}
+/* "Up" is the lime orb, like Aqua Fetch's green buttons */
+window.rusty headerbar button.nav.up:not(:disabled) {
+  border-color: @aero_lime_dark;
   background-image:
-    radial-gradient(circle at 50% 120%, mix(@rusty_accent, white, 0.6), transparent 65%),
-    linear-gradient(to bottom, mix(@rusty_accent, white, 0.55) 0%, mix(@rusty_accent, white, 0.15) 48%, @rusty_accent 52%, mix(@rusty_accent, white, 0.1) 100%);
-  box-shadow: inset 0 1px rgba(255,255,255,0.8), 0 0 8px alpha(@rusty_accent, 0.8);
+    radial-gradient(ellipse 70% 45% at 50% 18%, rgba(255,255,255,0.95), rgba(255,255,255,0.25) 70%, transparent 72%),
+    radial-gradient(circle at 50% 115%, #d6ff9e, transparent 62%),
+    linear-gradient(to bottom, #9be36f, @aero_lime 55%, #3fa526);
+}
+window.rusty headerbar button.nav.up:not(:disabled):hover {
+  box-shadow: inset 0 1px rgba(255,255,255,0.9), 0 0 10px alpha(@aero_lime, 0.95), 0 0 3px #ffffff;
 }
 window.rusty headerbar button.nav:disabled {
-  border-color: rgba(60,100,140,0.35);
-  background-image: linear-gradient(to bottom, #e9f3fa, #cfe0ec 49%, #c2d6e6 50%, #d4e4ef);
-  color: rgba(16,49,74,0.35);
+  border-color: rgba(60,110,150,0.35);
+  background-image:
+    radial-gradient(ellipse 70% 45% at 50% 18%, rgba(255,255,255,0.9), rgba(255,255,255,0.3) 70%, transparent 72%),
+    linear-gradient(to bottom, rgba(240,248,255,0.85), rgba(200,225,242,0.8));
+  color: rgba(11,46,71,0.35);
   opacity: 1;
 }
 
-/* Frosted-glass navigation pane */
+/* ---------- floating glass panels ---------- */
 window.rusty .pane {
   background-color: transparent;
-  background-image: linear-gradient(to bottom, rgba(255,255,255,0.72), rgba(222,241,253,0.55));
-  border-right: 1px solid rgba(255,255,255,0.9);
-  box-shadow: inset -1px 0 rgba(70,130,180,0.25);
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.80), rgba(235,248,255,0.62) 60%, rgba(220,248,235,0.62));
+  border: 1px solid rgba(255,255,255,0.95);
+  border-radius: 16px;
+  margin: 10px 0 10px 10px;
+  box-shadow: inset 0 0 0 1px rgba(40,120,180,0.18), 0 3px 10px rgba(0,60,110,0.22);
 }
-window.rusty .pane-section { color: @@fg_dim@@; }
-window.rusty .pane button { border-radius: 4px; color: @aero_text; }
+window.rusty .main {
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.58), rgba(240,250,255,0.38) 45%, rgba(255,255,255,0.30));
+  border: 1px solid rgba(255,255,255,0.95);
+  border-radius: 16px;
+  margin: 10px;
+  box-shadow: inset 0 0 0 1px rgba(40,120,180,0.18), 0 3px 10px rgba(0,60,110,0.22);
+}
+window.rusty .pane-title { color: #0b3a5e; text-shadow: 0 1px rgba(255,255,255,0.95); }
+window.rusty .pane-section { color: #2f6f97; }
+window.rusty .pane button { border-radius: 999px; color: @aero_text; }
 window.rusty .pane button:hover {
-  background-image: linear-gradient(to bottom, rgba(240,250,255,0.95), rgba(205,235,252,0.9));
-  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.45);
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.95), rgba(214,240,255,0.9));
+  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.45), 0 0 6px alpha(@rusty_accent, 0.35);
 }
 window.rusty .pane button.active {
-  color: @aero_text;
+  color: white;
+  text-shadow: 0 1px 1px rgba(0,40,80,0.45);
   background-color: transparent;
-  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.9), mix(@rusty_accent, white, 0.75) 50%, mix(@rusty_accent, white, 0.68) 51%, mix(@rusty_accent, white, 0.82));
-  box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.75), 0 0 5px alpha(@rusty_accent, 0.5);
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.12) 49%, transparent 51%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.2), @rusty_accent 60%, mix(@rusty_accent, white, 0.15));
+  box-shadow: inset 0 0 0 1px shade(@rusty_accent, 0.82), inset 0 1px rgba(255,255,255,0.8), 0 0 8px alpha(@rusty_accent, 0.6);
 }
 window.rusty .pane-icon {
-  border-radius: 5px;
-  background-image: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0.1) 50%, transparent 51%);
-  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15);
+  border-radius: 7px;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.6), rgba(255,255,255,0.12) 50%, transparent 51%);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15), 0 1px 2px rgba(0,50,90,0.25);
 }
-window.rusty .pane button.active .pane-icon { background-color: @rusty_accent; }
+window.rusty .pane button.active .pane-icon { background-color: rgba(255,255,255,0.28); }
 
-/* Headings get a subtle engraved glow */
-window.rusty .heading { color: #0d3b5e; text-shadow: 0 1px rgba(255,255,255,0.9); }
-window.rusty .crumbs button { border-radius: 3px; color: @@fg_dim@@; }
+/* Headings get a soft white glow */
+window.rusty .heading { color: #0b3a5e; text-shadow: 0 1px rgba(255,255,255,0.95), 0 0 8px rgba(255,255,255,0.9); }
+window.rusty .crumbs button { border-radius: 999px; color: @@fg_dim@@; }
 window.rusty .crumbs button.current { color: @aero_text; }
 window.rusty .crumbs entry, window.rusty .searchbar entry {
-  border-radius: 4px;
-  background-color: rgba(255,255,255,0.9);
-  border: 1px solid rgba(90,140,180,0.6);
-  box-shadow: inset 0 1px 2px rgba(0,40,80,0.15);
+  border-radius: 999px;
+  background-color: rgba(255,255,255,0.92);
+  border: 1px solid rgba(70,150,200,0.6);
+  box-shadow: inset 0 1px 3px rgba(0,50,90,0.18);
 }
 
-/* Glossy rounded tiles */
+/* ---------- juicy bubble tiles ---------- */
 window.rusty .tile {
-  border-radius: 7px;
+  border-radius: 14px;
   background-image:
-    linear-gradient(to bottom, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.12) 48%, transparent 49%),
-    radial-gradient(ellipse 80% 45% at 50% 105%, rgba(255,255,255,0.35), transparent);
-  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.18), inset 0 1px rgba(255,255,255,0.7), 0 2px 4px rgba(0,50,90,0.25);
+    linear-gradient(to bottom, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.14) 47%, transparent 48%),
+    radial-gradient(ellipse 85% 45% at 50% 108%, rgba(255,255,255,0.45), transparent);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.16), inset 0 1px rgba(255,255,255,0.85), 0 3px 6px rgba(0,50,90,0.28);
 }
-window.rusty gridview.tiles > child { border-radius: 9px; }
+window.rusty gridview.tiles > child { border-radius: 16px; }
 window.rusty gridview.tiles > child:hover .tile {
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.8), 0 0 10px alpha(@rusty_accent, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.9), 0 0 12px alpha(@rusty_accent, 0.9), 0 0 3px #ffffff;
 }
 window.rusty gridview.tiles > child:selected .tile {
-  box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 2px @rusty_accent, 0 0 12px alpha(@rusty_accent, 0.9);
+  box-shadow: inset 0 0 0 2px #ffffff, 0 0 0 2px @rusty_accent, 0 0 14px alpha(@rusty_accent, 0.95);
 }
 window.rusty .tile .tile-name { text-shadow: 0 1px 2px rgba(0,0,0,0.55); }
 window.rusty .tile .tile-name.on-image {
-  background-image: linear-gradient(to bottom, rgba(0,30,60,0.25), rgba(0,30,60,0.7));
+  background-image: linear-gradient(to bottom, rgba(0,30,60,0.2), rgba(0,30,60,0.7));
   background-color: transparent;
 }
+window.rusty .tile picture { border-radius: 14px; }
 
-/* Details list: Explorer-style soft blue selection */
-window.rusty columnview.details > listview > row { border-radius: 3px; }
+/* Fruitier file-type colours (folders keep the accent) */
+window.rusty .tile.kind-image, window.rusty .square-icon.kind-image { background-color: #4cbb2c; }
+window.rusty .tile.kind-video, window.rusty .square-icon.kind-video { background-color: #e8344e; }
+window.rusty .tile.kind-audio, window.rusty .square-icon.kind-audio { background-color: #ff8a1c; }
+window.rusty .tile.kind-document, window.rusty .square-icon.kind-document { background-color: #1e7fe0; }
+window.rusty .tile.kind-spreadsheet, window.rusty .square-icon.kind-spreadsheet { background-color: #10b08c; }
+window.rusty .tile.kind-presentation, window.rusty .square-icon.kind-presentation { background-color: #ff6a2b; }
+window.rusty .tile.kind-pdf, window.rusty .square-icon.kind-pdf { background-color: #e0303a; }
+window.rusty .tile.kind-archive, window.rusty .square-icon.kind-archive { background-color: #c98a3e; }
+window.rusty .tile.kind-code, window.rusty .square-icon.kind-code { background-color: #2f6f99; }
+window.rusty .tile.kind-text, window.rusty .square-icon.kind-text { background-color: #3d93bf; }
+window.rusty .tile.kind-executable, window.rusty .square-icon.kind-executable { background-color: #9a4fe0; }
+window.rusty .tile.kind-other, window.rusty .square-icon.kind-other { background-color: #5aa6c8; }
+
+/* ---------- details list ---------- */
+/* A frosted sheet behind the rows keeps dim text readable over the hills */
+window.rusty columnview.details {
+  border-radius: 12px;
+  background-color: rgba(255,255,255,0.5);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.8);
+  margin-bottom: 10px;
+}
+window.rusty columnview.details > listview > row { border-radius: 8px; }
 window.rusty columnview.details > listview > row:hover {
-  background-image: linear-gradient(to bottom, rgba(245,251,255,0.95), rgba(222,240,252,0.95));
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.9), rgba(220,243,255,0.9));
   box-shadow: inset 0 0 0 1px alpha(@rusty_accent, 0.4);
 }
 window.rusty columnview.details > listview > row:selected {
   color: @aero_text;
   background-color: transparent;
-  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.88), mix(@rusty_accent, white, 0.74));
-  box-shadow: inset 0 0 0 1px mix(@rusty_accent, white, 0.45);
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.55) 0%, transparent 50%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.75), mix(@rusty_accent, white, 0.55));
+  box-shadow: inset 0 0 0 1px mix(@rusty_accent, white, 0.3), 0 0 6px alpha(@rusty_accent, 0.45);
 }
 window.rusty columnview.details > listview > row:selected image { color: white; }
 window.rusty columnview.details > listview > row:selected .dim { color: @@fg_dim@@; }
+window.rusty columnview.details header button { color: #2f6f97; }
 window.rusty .square-icon {
-  border-radius: 4px;
-  background-image: linear-gradient(to bottom, rgba(255,255,255,0.5), rgba(255,255,255,0.1) 50%, transparent 51%);
+  border-radius: 8px;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.6), rgba(255,255,255,0.12) 50%, transparent 51%);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.14);
 }
 
-/* Status bar and banner as glass strips */
+/* ---------- status bar and banner ---------- */
 window.rusty .statusbar {
-  color: @@fg_dim@@;
-  background-image: linear-gradient(to bottom, rgba(255,255,255,0.65), rgba(214,236,250,0.75));
+  color: #2f6f97;
   border-top: 1px solid rgba(255,255,255,0.9);
-  box-shadow: inset 0 1px rgba(70,130,180,0.3);
+  border-radius: 0 0 15px 15px;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.55), rgba(210,240,255,0.65));
+  box-shadow: inset 0 1px rgba(40,120,180,0.2);
 }
 window.rusty .banner {
-  background-image: linear-gradient(to bottom, rgba(255,255,255,0.35), transparent 50%);
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.4), transparent 50%);
   text-shadow: 0 1px 1px rgba(0,0,0,0.35);
 }
+window.rusty .empty-label { color: #2f6f97; text-shadow: 0 1px rgba(255,255,255,0.9); }
 
-/* Menus and popovers: light glass */
+/* ---------- menus, popovers and dialogs: light glass ---------- */
 window.rusty popover > contents, window.rusty-dialog {
-  border-radius: 6px;
-  background-image: linear-gradient(to bottom, #fbfdff, #e9f4fc);
+  border-radius: 12px;
+  background-image: linear-gradient(to bottom, #fbfeff, #e4f5ff);
   border: 1px solid @@border@@;
   color: @aero_text;
 }
 window.rusty popover.menu modelbutton:hover, window.rusty popover.menu modelbutton:selected {
-  color: @aero_text;
+  color: white;
   background-color: transparent;
-  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.92), mix(@rusty_accent, white, 0.76));
-  box-shadow: inset 0 0 0 1px mix(@rusty_accent, white, 0.5);
-  border-radius: 3px;
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.1) 49%, transparent 51%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.2), @rusty_accent);
+  box-shadow: inset 0 0 0 1px shade(@rusty_accent, 0.85);
+  border-radius: 999px;
 }
 window.rusty-dialog {
   border-top: none;
-  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.82) 0px, #ffffff 70px, #f2f9ff);
+  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.75) 0px, #ffffff 70px, #eef9ff);
 }
-window.rusty-dialog .dialog-title { color: #0d3b5e; }
+window.rusty-dialog .dialog-title { color: #0b3a5e; }
 window.rusty-dialog button {
-  border-radius: 4px;
-  border: 1px solid #7a9cb8;
-  background-image: linear-gradient(to bottom, #fdfeff, #e8eef4 49%, #d9e3ec 50%, #ecf2f7);
+  border-radius: 999px;
+  border: 1px solid #7fa9c8;
+  background-image: linear-gradient(to bottom, #ffffff, #eef4f9 49%, #dbe7f0 51%, #eff5fa);
 }
-window.rusty-dialog button:hover { border-color: @rusty_accent; box-shadow: 0 0 5px alpha(@rusty_accent, 0.7); }
+window.rusty-dialog button:hover { border-color: @rusty_accent; box-shadow: 0 0 6px alpha(@rusty_accent, 0.75); }
 window.rusty-dialog button.suggested {
   color: white;
-  border-color: shade(@rusty_accent, 0.75);
-  background-image: linear-gradient(to bottom, mix(@rusty_accent, white, 0.45), @rusty_accent 49%, shade(@rusty_accent, 0.85) 50%, mix(@rusty_accent, white, 0.1));
+  text-shadow: 0 1px 1px rgba(0,60,0,0.4);
+  border-color: @aero_lime_dark;
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.1) 49%, transparent 51%),
+    linear-gradient(to bottom, #8fdc60, @aero_lime 60%, #47b02c);
 }
+window.rusty-dialog button.suggested:hover { box-shadow: 0 0 8px alpha(@aero_lime, 0.9); }
 window.rusty-dialog button.destructive {
   color: white;
   border-color: #8f1d1d;
-  background-image: linear-gradient(to bottom, #f19a8f, #d84a3c 49%, #bb2f22 50%, #d4493b);
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.1) 49%, transparent 51%),
+    linear-gradient(to bottom, #f0685a, #d63a2c 60%, #e2564a);
 }
-window.rusty .swatch { border-radius: 4px; }
-window.rusty .settings-box togglebutton { border-radius: 4px; }
-window.rusty scrollbar slider { border-radius: 6px; background-image: linear-gradient(to right, #d8edfa, #a9d3ef); }
+window.rusty .swatch { border-radius: 999px; box-shadow: inset 0 1px rgba(255,255,255,0.6), 0 1px 2px rgba(0,50,90,0.3); }
+window.rusty .swatch.chosen { box-shadow: inset 0 0 0 3px #ffffff, 0 0 0 2px @rusty_accent, 0 0 6px alpha(@rusty_accent, 0.8); }
+window.rusty .settings-box togglebutton { border-radius: 999px; }
+window.rusty scrollbar slider {
+  border-radius: 999px;
+  min-width: 8px;
+  background-image: linear-gradient(to right, #c8f0ff, #5ec2ef);
+  border: 1px solid rgba(255,255,255,0.8);
+}
+tooltip {
+  border-radius: 8px;
+  color: @aero_text;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, #ffffff, #e2f4ff);
+  border: 1px solid @@border@@;
+}

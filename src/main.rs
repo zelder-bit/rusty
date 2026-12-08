@@ -1,5 +1,6 @@
 //! Rusty — a flat, tile-based file manager for XFCE.
 
+mod aero;
 mod archive;
 mod blocks;
 mod dbus;
@@ -198,6 +199,7 @@ fn main() -> glib::ExitCode {
         let sh = shared();
         style::install(&sh.provider);
         blocks::write_textures();
+        aero::write_background();
         install_icon();
         {
             let s = sh.settings.borrow();

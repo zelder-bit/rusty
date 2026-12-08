@@ -42,7 +42,7 @@ unsafe extern "C" {
 }
 
 /// Write `bytes` to `path` unless it already holds them. False on failure.
-fn write_if_changed(path: &Path, bytes: &[u8]) -> bool {
+pub(crate) fn write_if_changed(path: &Path, bytes: &[u8]) -> bool {
     if std::fs::read(path).ok().as_deref() == Some(bytes) {
         return true;
     }

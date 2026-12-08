@@ -56,10 +56,11 @@ impl Win {
         bx.append(&grid);
 
         bx.append(&gtk::Label::builder().label("Mode").xalign(0.0).margin_top(6).build());
-        let row = gtk::Box::builder().homogeneous(true).build();
+        // Two rows of three, so the popover stays narrow as modes are added.
+        let row = gtk::Grid::builder().column_homogeneous(true).row_homogeneous(true).build();
         let current = shared().settings.borrow().mode;
         let mut group: Option<gtk::ToggleButton> = None;
-        for mode in Mode::ALL {
+        for (i, mode) in Mode::ALL.into_iter().enumerate() {
             let t = gtk::ToggleButton::with_label(mode.label());
             t.set_group(group.as_ref());
             group.get_or_insert_with(|| t.clone());
@@ -69,7 +70,7 @@ impl Win {
                     crate::set_mode(mode);
                 }
             });
-            row.append(&t);
+            row.attach(&t, (i % 3) as i32, (i / 3) as i32, 1, 1);
         }
         bx.append(&row);
 
