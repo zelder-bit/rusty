@@ -6,6 +6,7 @@ use crate::dialog::{self, DialogSpec};
 use crate::fileops;
 use crate::integration;
 use crate::settings::{SortKey, View};
+use crate::updates::{self, Check};
 use crate::{new_window, shared};
 
 use gtk::{gio, glib, prelude::*};
@@ -152,6 +153,7 @@ impl Win {
                 |_| {},
             );
         });
+        self.add_act("check-updates", |s| s.act_check_updates());
         self.add_act("extract", |s| s.act_extract());
         self.add_string_act("compress", |s, id| {
             if let Some(fmt) = Format::from_id(&id) {
@@ -354,6 +356,55 @@ impl Win {
             msg,
             Select::Names(select),
         );
+    }
+
+    fn act_check_updates(self: &Rc<Self>) {
+        self.show_banner("Checking for updates…", false);
+        let w = self.weak();
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(updates::check).await.unwrap_or(Check::Failed("The check crashed".into()));
+            let Some(s) = w.upgrade() else { return };
+            let current = env!("CARGO_PKG_VERSION");
+            let (title, body, ok, url) = match result {
+                Check::Newer(v, page) => (
+                    format!("Rusty {v} is available"),
+                    format!(
+                        "You have {current}. To update, run this in your Rusty folder:\n\n    git pull && ./install.sh\n\nThe release page lists what's new."
+                    ),
+                    "Open Release Page",
+                    Some(page),
+                ),
+                Check::UpToDate => ("You're up to date".into(), format!("Rusty {current} is the latest release."), "OK", None),
+                Check::NoReleases => (
+                    "No releases yet".into(),
+                    format!("Rusty {current} is installed, and no release has been published on GitHub yet."),
+                    "OK",
+                    None,
+                ),
+                Check::Failed(why) => {
+                    s.show_banner(&format!("Couldn't check for updates: {why}"), true);
+                    return;
+                }
+            };
+            s.banner_revealer.set_reveal_child(false);
+            let parent = s.window.clone();
+            dialog::show(
+                &s.window,
+                DialogSpec {
+                    title: &title,
+                    body: Some(&body),
+                    ok_label: ok,
+                    show_cancel: url.is_some(),
+                    ..Default::default()
+                },
+                move |_| {
+                    if let Some(url) = url {
+                        let ctx = WidgetExt::display(&parent).app_launch_context();
+                        let _ = gio::AppInfo::launch_default_for_uri(&url, Some(&ctx));
+                    }
+                },
+            );
+        });
     }
 
     fn act_bookmark(&self, folder: &gio::File) {

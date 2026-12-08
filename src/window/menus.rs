@@ -36,7 +36,7 @@ pub(super) fn main_menu() -> gio::Menu {
         ("Pin Folder to Pane", "win.bookmark"),
         ("Reload", "win.reload"),
     ]));
-    m.append_section(None, &section(&[("Keyboard Shortcuts", "win.shortcuts"), ("About Rusty", "app.about")]));
+    m.append_section(None, &section(&[("Keyboard Shortcuts", "win.shortcuts"), ("Check for Updates…", "win.check-updates"), ("About Rusty", "app.about")]));
     m
 }
 

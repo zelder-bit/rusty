@@ -25,10 +25,20 @@ for arg in "$@"; do
   esac
 done
 
+refresh_icon_cache() {
+  # GTK trusts an existing icon-theme.cache, even an old one, so an icon added
+  # after the cache was built can't be found by name (menus, panel launchers).
+  # Rebuild a cache that is already there; don't create one where there's none.
+  if [ -f "$ICONS/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null; then
+    gtk-update-icon-cache -q -f -t "$ICONS" 2>/dev/null || rm -f "$ICONS/icon-theme.cache"
+  fi
+}
+
 if [ "$UNINSTALL" = 1 ]; then
   # Hand folders back to Thunar first, while the binary still exists.
   [ -x "$BIN" ] && "$BIN" --unset-default || true
   rm -f "$BIN" "$APPS/rusty.desktop" "$HELPERS/rusty.desktop" "$ICONS/scalable/apps/rusty.svg"
+  refresh_icon_cache
   command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
   echo "Rusty removed. Your settings remain in ~/.config/rusty."
   exit 0
@@ -58,7 +68,7 @@ echo "Building (release)…"
 # ---- install
 mkdir -p "$(dirname "$BIN")" "$APPS" "$HELPERS" "$ICONS/scalable/apps"
 install -m 644 "$HERE/data/icons/rusty.svg" "$ICONS/scalable/apps/rusty.svg"
-command -v gtk-update-icon-cache >/dev/null && [ -f "$ICONS/index.theme" ] && gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
+refresh_icon_cache
 install -m 755 "${CARGO_TARGET_DIR:-$HERE/target}/release/rusty" "$BIN"
 sed "s|@BIN@|$BIN|g" "$HERE/data/rusty.desktop.in" > "$APPS/rusty.desktop"
 sed "s|@BIN@|$BIN|g" "$HERE/data/rusty-helper.desktop.in" > "$HELPERS/rusty.desktop"

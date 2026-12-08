@@ -1,5 +1,5 @@
 //! Flat, tile-based styling. The CSS lives in `data/style.css` (plus
-//! `data/aero.css` for Aero mode); `@@name@@` tokens are filled from the
+//! `data/aero.css` or `data/blocks.css` for Aero and Blocks mode); `@@name@@` tokens are filled from the
 //! mode's palette at runtime so the accent colour and mode change live.
 
 use crate::settings::{Accent, Mode};
@@ -8,6 +8,7 @@ use std::cell::Cell;
 
 const TEMPLATE: &str = include_str!("../data/style.css");
 const AERO: &str = include_str!("../data/aero.css");
+const BLOCKS: &str = include_str!("../data/blocks.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
     ("Cobalt", "#1f6fd1"),
@@ -80,6 +81,17 @@ impl Mode {
                 border: "rgba(70,130,180,0.35)",
                 theme_accent: "#2a8fd6",
             },
+            // Earthy voxel world; data/blocks.css adds textures and the pixel font.
+            Mode::Blocks => Palette {
+                bg: "#26221f",
+                fg: "#f3ead8",
+                fg_dim: "#b3a487",
+                pane_bg: "#3a2a1c",
+                surface: "#3d3631",
+                hover: "rgba(255,240,200,0.10)",
+                border: "rgba(0,0,0,0.55)",
+                theme_accent: "#5f9e3a",
+            },
         }
     }
 }
@@ -90,7 +102,11 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Accent::Theme => p.theme_accent,
         Accent::Hex(h) => h.as_str(), // validated when the settings were read
     };
-    let css = if mode == Mode::Aero { format!("{TEMPLATE}\n{AERO}") } else { TEMPLATE.to_string() };
+    let css = match mode {
+        Mode::Aero => format!("{TEMPLATE}\n{AERO}"),
+        Mode::Blocks => format!("{TEMPLATE}\n{BLOCKS}"),
+        _ => TEMPLATE.to_string(),
+    };
     css.replace("@@accent@@", accent)
         .replace("@@bg@@", p.bg)
         .replace("@@fg_dim@@", p.fg_dim)
@@ -99,6 +115,8 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@surface@@", p.surface)
         .replace("@@hover@@", p.hover)
         .replace("@@border@@", p.border)
+        .replace("@@tex@@", &crate::blocks::texture_dir().to_string_lossy())
+        .replace("@@pixel_font@@", crate::blocks::FONT_FAMILY)
 }
 
 thread_local! {
