@@ -15,11 +15,24 @@ pub enum Format {
 }
 
 impl Format {
+    pub const ALL: [Format; 2] = [Format::Zip, Format::TarGz];
+
+    /// Stable id used as the menu action target.
+    pub fn id(self) -> &'static str {
+        match self {
+            Format::Zip => "zip",
+            Format::TarGz => "tar.gz",
+        }
+    }
+
     pub fn from_id(id: &str) -> Option<Self> {
-        match id {
-            "zip" => Some(Format::Zip),
-            "tar.gz" => Some(Format::TarGz),
-            _ => None,
+        Self::ALL.into_iter().find(|f| f.id() == id)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Zip => "Zip archive (.zip)",
+            Format::TarGz => "Tarball (.tar.gz)",
         }
     }
 
@@ -39,12 +52,7 @@ pub fn suggested_name(paths: &[PathBuf], fmt: Format) -> String {
             if one.is_dir() {
                 name
             } else {
-                strip_archive_ext(&name)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| match name.rfind('.') {
-                        Some(i) if i > 0 => name[..i].to_string(),
-                        _ => name.clone(),
-                    })
+                crate::fileops::split_ext(&name).0.to_string()
             }
         }
         _ => "Archive".to_string(),
@@ -52,27 +60,41 @@ pub fn suggested_name(paths: &[PathBuf], fmt: Format) -> String {
     format!("{stem}{}", fmt.ext())
 }
 
-const EXTRACTABLE: &[&str] = &[".tar.gz", ".tgz", ".tar", ".zip"];
+/// Archive types Rusty can extract, recognised by file name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ArchiveKind {
+    Zip,
+    Tar,
+    TarGz,
+}
 
-/// The name without its archive extension, if it's a format we can extract.
-pub fn strip_archive_ext(name: &str) -> Option<&str> {
+const EXTRACTABLE: &[(&str, ArchiveKind)] = &[
+    (".tar.gz", ArchiveKind::TarGz),
+    (".tgz", ArchiveKind::TarGz),
+    (".tar", ArchiveKind::Tar),
+    (".zip", ArchiveKind::Zip),
+];
+
+/// The archive kind and the name without its extension, if extractable.
+fn classify(name: &str) -> Option<(ArchiveKind, &str)> {
     let lower = name.to_lowercase();
     EXTRACTABLE
         .iter()
-        .find(|e| lower.ends_with(*e) && lower.len() > e.len())
-        .map(|e| &name[..name.len() - e.len()])
+        .find(|(ext, _)| lower.ends_with(ext) && lower.len() > ext.len())
+        .map(|&(ext, kind)| (kind, &name[..name.len() - ext.len()]))
+}
+
+/// The name without its archive extension, if it's a format we can extract.
+pub fn strip_archive_ext(name: &str) -> Option<&str> {
+    classify(name).map(|(_, stem)| stem)
 }
 
 pub fn can_extract(name: &str) -> bool {
-    strip_archive_ext(name).is_some()
-}
-
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    classify(name).is_some()
 }
 
 /// Create `dest` containing `sources`. On failure the partial archive is removed.
-pub fn compress(sources: &[PathBuf], dest: &Path, fmt: Format) -> Result<(), String> {
+pub fn compress(sources: &[PathBuf], dest: &Path, fmt: Format) -> io::Result<()> {
     let r = match fmt {
         Format::Zip => compress_zip(sources, dest),
         Format::TarGz => compress_tar_gz(sources, dest),
@@ -83,31 +105,34 @@ pub fn compress(sources: &[PathBuf], dest: &Path, fmt: Format) -> Result<(), Str
     r
 }
 
-fn compress_tar_gz(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
-    let file = File::create(dest).map_err(err)?;
+fn file_name(p: &Path) -> io::Result<&std::ffi::OsStr> {
+    p.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad file name"))
+}
+
+fn compress_tar_gz(sources: &[PathBuf], dest: &Path) -> io::Result<()> {
+    let file = File::create(dest)?;
     let mut tar = tar::Builder::new(GzEncoder::new(BufWriter::new(file), Compression::default()));
     tar.follow_symlinks(false);
     for src in sources {
-        let name = src.file_name().ok_or("bad file name")?;
-        let meta = fs::symlink_metadata(src).map_err(err)?;
-        if meta.is_dir() {
-            tar.append_dir_all(name, src).map_err(err)?;
+        let name = file_name(src)?;
+        if fs::symlink_metadata(src)?.is_dir() {
+            tar.append_dir_all(name, src)?;
         } else {
-            tar.append_path_with_name(src, name).map_err(err)?;
+            tar.append_path_with_name(src, name)?;
         }
     }
-    tar.into_inner().map_err(err)?.finish().map_err(err)?;
+    tar.into_inner()?.finish()?;
     Ok(())
 }
 
-fn compress_zip(sources: &[PathBuf], dest: &Path) -> Result<(), String> {
-    let file = File::create(dest).map_err(err)?;
+fn compress_zip(sources: &[PathBuf], dest: &Path) -> io::Result<()> {
+    let file = File::create(dest)?;
     let mut zip = zip::ZipWriter::new(BufWriter::new(file));
     for src in sources {
-        let name = src.file_name().ok_or("bad file name")?.to_string_lossy().into_owned();
+        let name = file_name(src)?.to_string_lossy().into_owned();
         add_zip_entry(&mut zip, src, &name, dest)?;
     }
-    zip.finish().map_err(err)?;
+    zip.finish()?;
     Ok(())
 }
 
@@ -116,30 +141,29 @@ fn add_zip_entry<W: io::Write + io::Seek>(
     path: &Path,
     name: &str,
     archive: &Path,
-) -> Result<(), String> {
+) -> io::Result<()> {
     if path == archive {
         return Ok(()); // never put the archive inside itself
     }
-    let meta = fs::symlink_metadata(path).map_err(err)?;
+    let meta = fs::symlink_metadata(path)?;
     let opts = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(meta.permissions().mode() & 0o7777)
         .large_file(meta.len() >= 0xFFFF_FFFF);
     if meta.file_type().is_symlink() {
-        let target = fs::read_link(path).map_err(err)?;
-        zip.add_symlink(name, target.to_string_lossy(), opts).map_err(err)?;
+        let target = fs::read_link(path)?;
+        zip.add_symlink(name, target.to_string_lossy(), opts)?;
     } else if meta.is_dir() {
-        zip.add_directory(format!("{name}/"), opts).map_err(err)?;
-        let mut children: Vec<_> = fs::read_dir(path).map_err(err)?.filter_map(Result::ok).collect();
+        zip.add_directory(format!("{name}/"), opts)?;
+        let mut children: Vec<_> = fs::read_dir(path)?.filter_map(Result::ok).collect();
         children.sort_by_key(|e| e.file_name());
         for c in children {
             let child = format!("{name}/{}", c.file_name().to_string_lossy());
             add_zip_entry(zip, &c.path(), &child, archive)?;
         }
     } else if meta.is_file() {
-        zip.start_file(name, opts).map_err(err)?;
-        let mut f = File::open(path).map_err(err)?;
-        io::copy(&mut f, zip).map_err(err)?;
+        zip.start_file(name, opts)?;
+        io::copy(&mut File::open(path)?, zip)?;
     }
     Ok(())
 }
@@ -147,20 +171,18 @@ fn add_zip_entry<W: io::Write + io::Seek>(
 /// Extract `archive` into the new folder `dest` (created here).
 /// Entries that would escape `dest` (absolute paths, "..") are refused by
 /// both the zip and tar readers.
-pub fn extract(archive: &Path, dest: &Path) -> Result<(), String> {
-    fs::create_dir(dest).map_err(err)?;
-    let name = archive.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+pub fn extract(archive: &Path, dest: &Path) -> io::Result<()> {
+    let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let Some((kind, _)) = classify(&name) else {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "Unsupported archive type"));
+    };
+    fs::create_dir(dest)?;
     let r = (|| {
-        let file = File::open(archive).map_err(err)?;
-        if name.ends_with(".zip") {
-            let mut z = zip::ZipArchive::new(BufReader::new(file)).map_err(err)?;
-            z.extract(dest).map_err(err)
-        } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
-            tar::Archive::new(GzDecoder::new(BufReader::new(file))).unpack(dest).map_err(err)
-        } else if name.ends_with(".tar") {
-            tar::Archive::new(BufReader::new(file)).unpack(dest).map_err(err)
-        } else {
-            Err("Unsupported archive type".into())
+        let file = BufReader::new(File::open(archive)?);
+        match kind {
+            ArchiveKind::Zip => Ok(zip::ZipArchive::new(file)?.extract(dest)?),
+            ArchiveKind::TarGz => tar::Archive::new(GzDecoder::new(file)).unpack(dest),
+            ArchiveKind::Tar => tar::Archive::new(file).unpack(dest),
         }
     })();
     if r.is_err() {

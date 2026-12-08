@@ -1,7 +1,6 @@
-//! Settings storage, GTK bookmarks (shared with Thunar) and default-app wiring.
+//! GTK bookmarks (shared with Thunar) and default-file-manager wiring.
 
 use gtk::{gio, glib, prelude::*};
-use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -9,61 +8,6 @@ use std::path::PathBuf;
 pub const APP_ID: &str = "io.github.zelder_bit.Rusty";
 pub const DESKTOP_ID: &str = "rusty.desktop";
 pub const HELPER_NAME: &str = "rusty";
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Settings {
-    pub accent: String,
-    pub mode: String,
-    pub view: String,
-    pub show_hidden: bool,
-    pub sort: String,
-    pub sort_reverse: bool,
-    pub window: (i32, i32),
-    /// Use the window manager's (xfwm4) title bar instead of a GTK header bar.
-    pub system_titlebar: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            accent: "theme".into(),
-            mode: "system".into(),
-            view: "tiles".into(),
-            show_hidden: false,
-            sort: "name".into(),
-            sort_reverse: false,
-            window: (1100, 700),
-            system_titlebar: true,
-        }
-    }
-}
-
-fn config_file() -> PathBuf {
-    glib::user_config_dir().join("rusty").join("settings.json")
-}
-
-impl Settings {
-    pub fn load() -> Self {
-        fs::read_to_string(config_file())
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save(&self) {
-        let path = config_file();
-        if let Some(dir) = path.parent() {
-            let _ = fs::create_dir_all(dir);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let tmp = path.with_extension("json.tmp");
-            if fs::write(&tmp, json).is_ok() {
-                let _ = fs::rename(tmp, path);
-            }
-        }
-    }
-}
 
 // ---------- GTK bookmarks ----------
 
@@ -80,13 +24,7 @@ pub fn read_bookmarks() -> Vec<(gio::File, String)> {
         .map(|l| {
             let (uri, label) = l.trim().split_once(' ').unwrap_or((l.trim(), ""));
             let f = gio::File::for_uri(uri);
-            let label = if label.is_empty() {
-                f.basename()
-                    .map(|b| b.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| uri.to_string())
-            } else {
-                label.to_string()
-            };
+            let label = if label.is_empty() { crate::fileops::base(&f) } else { label.to_string() };
             (f, label)
         })
         .collect()
@@ -130,24 +68,10 @@ fn helpers_rc() -> PathBuf {
     glib::user_config_dir().join("xfce4").join("helpers.rc")
 }
 
-/// Register Rusty as the default folder handler (xdg-mime) and as the
-/// XFCE preferred File Manager (Settings > Default Applications).
-/// Returns the problems hit, if any.
-pub fn make_default() -> Vec<String> {
-    let mut problems = vec![];
-    match app_by_id(DESKTOP_ID) {
-        None => problems.push(format!("{DESKTOP_ID} is not installed; run install.sh first")),
-        Some(info) => {
-            for mime in ["inode/directory", "x-directory/normal"] {
-                if let Err(e) = info.set_as_default_for_type(mime) {
-                    problems.push(format!("{mime}: {}", e.message()));
-                }
-            }
-        }
-    }
+fn set_helpers_rc(file_manager: &str) -> Result<(), String> {
     let rc = helpers_rc();
     if let Some(dir) = rc.parent() {
-        let _ = fs::create_dir_all(dir);
+        fs::create_dir_all(dir).map_err(|e| format!("helpers.rc: {e}"))?;
     }
     let mut lines: Vec<String> = fs::read_to_string(&rc)
         .unwrap_or_default()
@@ -155,9 +79,54 @@ pub fn make_default() -> Vec<String> {
         .filter(|l| !l.starts_with("FileManager="))
         .map(String::from)
         .collect();
-    lines.push(format!("FileManager={HELPER_NAME}"));
-    if let Err(e) = fs::write(&rc, lines.join("\n") + "\n") {
-        problems.push(format!("helpers.rc: {e}"));
+    lines.push(format!("FileManager={file_manager}"));
+    fs::write(&rc, lines.join("\n") + "\n").map_err(|e| format!("helpers.rc: {e}"))
+}
+
+const FOLDER_TYPES: [&str; 2] = ["inode/directory", "x-directory/normal"];
+
+/// Register Rusty as the default folder handler (xdg-mime) and as the
+/// XFCE preferred File Manager (Settings > Default Applications).
+/// Returns the problems hit, if any. Also used by `rusty --set-default`.
+pub fn make_default() -> Vec<String> {
+    let mut problems = vec![];
+    match app_by_id(DESKTOP_ID) {
+        None => problems.push(format!("{DESKTOP_ID} is not installed; run install.sh first")),
+        Some(info) => {
+            for mime in FOLDER_TYPES {
+                if let Err(e) = info.set_as_default_for_type(mime) {
+                    problems.push(format!("{mime}: {}", e.message()));
+                }
+            }
+        }
+    }
+    if let Err(e) = set_helpers_rc(HELPER_NAME) {
+        problems.push(e);
+    }
+    problems
+}
+
+/// Hand folders back to Thunar if Rusty is currently the default
+/// (`rusty --unset-default`, used by `install.sh --uninstall`).
+pub fn unset_default() -> Vec<String> {
+    let mut problems = vec![];
+    let rc = fs::read_to_string(helpers_rc()).unwrap_or_default();
+    if rc.lines().any(|l| l == format!("FileManager={HELPER_NAME}")) {
+        if let Err(e) = set_helpers_rc("thunar") {
+            problems.push(e);
+        }
+    }
+    let ours = gio::AppInfo::default_for_type("inode/directory", false)
+        .and_then(|a| a.id())
+        .is_some_and(|id| id == DESKTOP_ID);
+    if ours {
+        if let Some(thunar) = app_by_id("thunar.desktop").or_else(|| app_by_id("Thunar.desktop")) {
+            for mime in FOLDER_TYPES {
+                if let Err(e) = thunar.set_as_default_for_type(mime) {
+                    problems.push(format!("{mime}: {}", e.message()));
+                }
+            }
+        }
     }
     problems
 }

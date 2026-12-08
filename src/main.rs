@@ -4,6 +4,7 @@ mod archive;
 mod dialog;
 mod fileops;
 mod integration;
+mod settings;
 mod style;
 mod window;
 
@@ -13,7 +14,7 @@ use std::rc::Rc;
 
 /// State shared by every window of the app.
 pub struct Shared {
-    pub settings: RefCell<integration::Settings>,
+    pub settings: RefCell<settings::Settings>,
     /// Internal clipboard fallback: (uris, cut?)
     pub clip: RefCell<Option<(Vec<String>, bool)>>,
     pub provider: gtk::CssProvider,
@@ -22,7 +23,7 @@ pub struct Shared {
 
 thread_local! {
     pub static SHARED: Rc<Shared> = Rc::new(Shared {
-        settings: RefCell::new(integration::Settings::load()),
+        settings: RefCell::new(settings::Settings::load()),
         clip: RefCell::new(None),
         provider: gtk::CssProvider::new(),
         windows: RefCell::new(vec![]),
@@ -33,19 +34,21 @@ pub fn shared() -> Rc<Shared> {
     SHARED.with(|s| s.clone())
 }
 
-pub fn set_theme(accent: Option<&str>, mode: Option<&str>) {
+/// Change the accent colour for every window, and remember it.
+pub fn set_accent(accent: settings::Accent) {
+    update_theme(|s| s.accent = accent);
+}
+
+/// Change light/dark/Aero mode for every window, and remember it.
+pub fn set_mode(mode: settings::Mode) {
+    update_theme(|s| s.mode = mode);
+}
+
+fn update_theme(change: impl FnOnce(&mut settings::Settings)) {
     let sh = shared();
-    {
-        let mut s = sh.settings.borrow_mut();
-        if let Some(a) = accent {
-            s.accent = a.to_string();
-        }
-        if let Some(m) = mode {
-            s.mode = m.to_string();
-        }
-    }
+    change(&mut sh.settings.borrow_mut());
     let s = sh.settings.borrow();
-    style::apply(&sh.provider, &s.accent, &s.mode);
+    style::apply(&sh.provider, &s.accent, s.mode);
     s.save();
 }
 
@@ -79,13 +82,48 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
 
+    app.add_main_option("version", glib::Char::from(b'v'), glib::OptionFlags::NONE, glib::OptionArg::None, "Print the version and exit", None);
+    app.add_main_option(
+        "set-default",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Make Rusty the default file manager (xdg-mime and XFCE) and exit",
+        None,
+    );
+    app.add_main_option(
+        "unset-default",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Hand folders back to Thunar if Rusty is the default, and exit",
+        None,
+    );
+    app.connect_handle_local_options(|_, opts| {
+        if opts.contains("version") {
+            println!("rusty {}", env!("CARGO_PKG_VERSION"));
+            return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+        }
+        let problems = if opts.contains("set-default") {
+            integration::make_default()
+        } else if opts.contains("unset-default") {
+            integration::unset_default()
+        } else {
+            return std::ops::ControlFlow::Continue(()); // start the app
+        };
+        for p in &problems {
+            eprintln!("rusty: {p}");
+        }
+        std::ops::ControlFlow::Break(if problems.is_empty() { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE })
+    });
+
     app.connect_startup(|app| {
         let sh = shared();
         style::install(&sh.provider);
         install_icon();
         {
             let s = sh.settings.borrow();
-            style::apply(&sh.provider, &s.accent, &s.mode);
+            style::apply(&sh.provider, &s.accent, s.mode);
         }
         window::register_app_actions(app);
     });

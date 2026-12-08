@@ -25,24 +25,10 @@ for arg in "$@"; do
   esac
 done
 
-helpers_rc="${XDG_CONFIG_HOME:-$HOME/.config}/xfce4/helpers.rc"
-
-set_helper() {  # set_helper <name>: XFCE Settings > Default Applications > File Manager
-  mkdir -p "$(dirname "$helpers_rc")"
-  touch "$helpers_rc"
-  grep -v '^FileManager=' "$helpers_rc" > "$helpers_rc.tmp" || true
-  echo "FileManager=$1" >> "$helpers_rc.tmp"
-  mv "$helpers_rc.tmp" "$helpers_rc"
-}
-
 if [ "$UNINSTALL" = 1 ]; then
+  # Hand folders back to Thunar first, while the binary still exists.
+  [ -x "$BIN" ] && "$BIN" --unset-default || true
   rm -f "$BIN" "$APPS/rusty.desktop" "$HELPERS/rusty.desktop" "$ICONS/scalable/apps/rusty.svg"
-  if [ -f "$helpers_rc" ] && grep -q '^FileManager=rusty' "$helpers_rc"; then
-    set_helper thunar
-  fi
-  if command -v xdg-mime >/dev/null && [ "$(xdg-mime query default inode/directory 2>/dev/null)" = "rusty.desktop" ]; then
-    xdg-mime default thunar.desktop inode/directory x-directory/normal || true
-  fi
   command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
   echo "Rusty removed. Your settings remain in ~/.config/rusty."
   exit 0
@@ -82,11 +68,7 @@ echo "Installed $BIN"
 echo "Rusty now appears in Settings > Default Applications > Utilities > File Manager."
 
 if [ "$SET_DEFAULT" = 1 ]; then
-  if command -v xdg-mime >/dev/null; then
-    xdg-mime default rusty.desktop inode/directory x-directory/normal
-  fi
-  set_helper rusty
-  echo "Rusty is now your default file manager."
+  "$BIN" --set-default && echo "Rusty is now your default file manager."
 else
   echo "Run './install.sh --set-default' (or use Personalize > 'Make Rusty my default file manager') to make it the default."
 fi

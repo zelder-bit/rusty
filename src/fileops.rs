@@ -22,7 +22,7 @@ pub struct FileItem {
     pub mtime: u64,
     pub hidden: bool,
     pub ctype: String,
-    pub kind: &'static str,
+    pub kind: Kind,
     pub icon: Option<String>,
     pub thumb_path: Option<PathBuf>,
     pub local_path: Option<PathBuf>,
@@ -125,28 +125,65 @@ const CODE: &[&str] = &["x-python", "javascript", "x-csrc", "x-chdr", "x-c++", "
 const EXEC: &[&str] = &["application/x-executable", "application/x-sharedlib", "application/x-pie-executable",
     "application/x-desktop", "application/vnd.appimage"];
 
-pub fn kind_for(ctype: &str, is_dir: bool) -> &'static str {
+/// What a file is, for colouring tiles. `css_class()` matches data/style.css.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Folder,
+    Image,
+    Video,
+    Audio,
+    Document,
+    Spreadsheet,
+    Presentation,
+    Pdf,
+    Archive,
+    Code,
+    Text,
+    Executable,
+    Other,
+}
+
+impl Kind {
+    pub fn css_class(self) -> &'static str {
+        match self {
+            Kind::Folder => "kind-folder",
+            Kind::Image => "kind-image",
+            Kind::Video => "kind-video",
+            Kind::Audio => "kind-audio",
+            Kind::Document => "kind-document",
+            Kind::Spreadsheet => "kind-spreadsheet",
+            Kind::Presentation => "kind-presentation",
+            Kind::Pdf => "kind-pdf",
+            Kind::Archive => "kind-archive",
+            Kind::Code => "kind-code",
+            Kind::Text => "kind-text",
+            Kind::Executable => "kind-executable",
+            Kind::Other => "kind-other",
+        }
+    }
+}
+
+pub fn kind_for(ctype: &str, is_dir: bool) -> Kind {
     if is_dir {
-        return "folder";
+        return Kind::Folder;
     }
     let mime = gio::content_type_get_mime_type(ctype)
         .map(|s| s.to_string())
         .unwrap_or_else(|| ctype.to_string());
     let m = mime.as_str();
-    if m.starts_with("image/") { "image" }
-    else if m.starts_with("video/") { "video" }
-    else if m.starts_with("audio/") { "audio" }
-    else if m == "application/pdf" { "pdf" }
-    else if DOC.contains(&m) { "document" }
-    else if SHEET.contains(&m) { "spreadsheet" }
-    else if PRES.contains(&m) { "presentation" }
-    else if ARCHIVE.iter().any(|h| m.contains(h)) { "archive" }
-    else if CODE.iter().any(|h| m.contains(h)) { "code" }
-    else if m.starts_with("text/") { "text" }
-    else if EXEC.contains(&m) { "executable" }
-    else { "other" }
+    if m.starts_with("image/") { Kind::Image }
+    else if m.starts_with("video/") { Kind::Video }
+    else if m.starts_with("audio/") { Kind::Audio }
+    else if m == "application/pdf" { Kind::Pdf }
+    else if DOC.contains(&m) { Kind::Document }
+    else if SHEET.contains(&m) { Kind::Spreadsheet }
+    else if PRES.contains(&m) { Kind::Presentation }
+    else if ARCHIVE.iter().any(|h| m.contains(h)) { Kind::Archive }
+    else if CODE.iter().any(|h| m.contains(h)) { Kind::Code }
+    else if m.starts_with("text/") { Kind::Text }
+    else if EXEC.contains(&m) { Kind::Executable }
+    else { Kind::Other }
 }
-
 
 pub fn describe_type(ctype: &str, is_dir: bool) -> String {
     if is_dir {
@@ -196,20 +233,33 @@ pub fn human_time(ts: u64) -> String {
     fmt("%d %b %Y")
 }
 
+/// Split "photo.jpg" into ("photo", ".jpg"), keeping ".tar.gz"-style double
+/// extensions together. Dotfiles and names without a dot have no extension.
+pub fn split_ext(name: &str) -> (&str, &str) {
+    let Some(i) = name.rfind('.').filter(|&i| i > 0) else {
+        return (name, "");
+    };
+    let stem = &name[..i];
+    match stem.strip_suffix(".tar") {
+        Some(s) if !s.is_empty() => (s, &name[s.len()..]),
+        _ => (stem, &name[i..]),
+    }
+}
+
+/// A file's base name for display, or its URI if it has none.
+pub fn base(f: &gio::File) -> String {
+    f.basename()
+        .map(|b| b.to_string_lossy().into_owned())
+        .unwrap_or_else(|| f.uri().to_string())
+}
+
 /// A child of `folder` named like `name` that doesn't exist yet.
 pub fn unique_child(folder: &gio::File, name: &str, copy_suffix: bool) -> gio::File {
     let cand = folder.child(name);
     if !cand.query_exists(gio::Cancellable::NONE) {
         return cand;
     }
-    let (mut stem, mut ext) = match name.rfind('.') {
-        Some(i) if i > 0 => (name[..i].to_string(), name[i..].to_string()),
-        _ => (name.to_string(), String::new()),
-    };
-    if stem.ends_with(".tar") {
-        stem.truncate(stem.len() - 4);
-        ext = format!(".tar{ext}");
-    }
+    let (stem, ext) = split_ext(name);
     let mut i = 1;
     loop {
         let label = match (copy_suffix, i) {
@@ -284,9 +334,6 @@ fn move_tree(src: &gio::File, dst: &gio::File) -> Result<(), glib::Error> {
     }
 }
 
-fn base(f: &gio::File) -> String {
-    f.basename().map(|b| b.to_string_lossy().into_owned()).unwrap_or_else(|| f.uri().to_string())
-}
 
 /// Copy or move `sources` (URIs) into `dest` (URI). Returns error messages.
 pub fn paste(sources: Vec<String>, dest: String, mv: bool) -> Vec<String> {
@@ -389,4 +436,25 @@ pub fn natural_key(s: &str) -> Vec<(u8, u128, String)> {
         out.push((1, 0, txt));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_ext_cases() {
+        assert_eq!(split_ext("photo.jpg"), ("photo", ".jpg"));
+        assert_eq!(split_ext("backup.tar.gz"), ("backup", ".tar.gz"));
+        assert_eq!(split_ext(".bashrc"), (".bashrc", ""));
+        assert_eq!(split_ext("README"), ("README", ""));
+        assert_eq!(split_ext(".tar.gz"), (".tar", ".gz"));
+    }
+
+    #[test]
+    fn natural_order() {
+        let mut v = vec!["file10", "file2", "File1"];
+        v.sort_by_key(|s| natural_key(s));
+        assert_eq!(v, ["File1", "file2", "file10"]);
+    }
 }

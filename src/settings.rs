@@ -1,0 +1,200 @@
+//! User preferences, stored as JSON in ~/.config/rusty/settings.json.
+
+use gtk::glib;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+/// Colour scheme. `System` follows the XFCE (GTK) theme.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    System,
+    Light,
+    Dark,
+    Aero,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 4] = [Mode::System, Mode::Light, Mode::Dark, Mode::Aero];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::System => "XFCE theme",
+            Mode::Light => "Light",
+            Mode::Dark => "Dark",
+            Mode::Aero => "Aero",
+        }
+    }
+
+    /// Whether this mode asks GTK for a dark variant (None: leave the theme's choice).
+    pub fn prefer_dark(self) -> Option<bool> {
+        match self {
+            Mode::System => None,
+            Mode::Dark => Some(true),
+            Mode::Light | Mode::Aero => Some(false),
+        }
+    }
+}
+
+/// Accent colour: the GTK theme's selection colour, or a fixed hex colour.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+#[serde(from = "String", into = "String")]
+pub enum Accent {
+    #[default]
+    Theme,
+    Hex(String),
+}
+
+impl From<String> for Accent {
+    fn from(s: String) -> Self {
+        let valid = s.len() <= 9 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if valid { Accent::Hex(s.to_lowercase()) } else { Accent::Theme }
+    }
+}
+
+impl From<Accent> for String {
+    fn from(a: Accent) -> String {
+        match a {
+            Accent::Theme => "theme".into(),
+            Accent::Hex(h) => h,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    #[default]
+    Tiles,
+    List,
+}
+
+impl View {
+    /// Name of the page in the view stack.
+    pub fn page(self) -> &'static str {
+        match self {
+            View::Tiles => "tiles",
+            View::List => "list",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SortKey {
+    #[default]
+    Name,
+    Modified,
+    Size,
+    Type,
+}
+
+impl SortKey {
+    pub const ALL: [SortKey; 4] = [SortKey::Name, SortKey::Modified, SortKey::Size, SortKey::Type];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            SortKey::Name => "name",
+            SortKey::Modified => "modified",
+            SortKey::Size => "size",
+            SortKey::Type => "type",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Self {
+        Self::ALL.into_iter().find(|k| k.id() == id).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SortKey::Name => "Sort by Name",
+            SortKey::Modified => "Sort by Date Modified",
+            SortKey::Size => "Sort by Size",
+            SortKey::Type => "Sort by Type",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Settings {
+    pub accent: Accent,
+    pub mode: Mode,
+    pub view: View,
+    pub show_hidden: bool,
+    pub sort: SortKey,
+    pub sort_reverse: bool,
+    pub window: (i32, i32),
+    /// Use the window manager's (xfwm4) title bar instead of a GTK header bar.
+    pub system_titlebar: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            accent: Accent::Theme,
+            mode: Mode::System,
+            view: View::Tiles,
+            show_hidden: false,
+            sort: SortKey::Name,
+            sort_reverse: false,
+            window: (1100, 700),
+            system_titlebar: true,
+        }
+    }
+}
+
+fn config_file() -> PathBuf {
+    glib::user_config_dir().join("rusty").join("settings.json")
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        fs::read_to_string(config_file())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let path = config_file();
+        if let Some(dir) = path.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let tmp = path.with_extension("json.tmp");
+            if fs::write(&tmp, json).is_ok() {
+                let _ = fs::rename(tmp, path);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_old_and_partial_files() {
+        let s: Settings = serde_json::from_str(r##"{"accent":"theme","mode":"aero","sort":"size","view":"list"}"##).unwrap();
+        assert_eq!(s.accent, Accent::Theme);
+        assert_eq!(s.mode, Mode::Aero);
+        assert_eq!(s.sort, SortKey::Size);
+        assert_eq!(s.view, View::List);
+        assert!(s.system_titlebar);
+        let s: Settings = serde_json::from_str(r##"{"accent":"#C62845"}"##).unwrap();
+        assert_eq!(s.accent, Accent::Hex("#c62845".into()));
+        let s: Settings = serde_json::from_str(r##"{"accent":"red; } * { color: x"}"##).unwrap();
+        assert_eq!(s.accent, Accent::Theme);
+    }
+
+    #[test]
+    fn roundtrip() {
+        let s = Settings { accent: Accent::Hex("#1f6fd1".into()), sort: SortKey::Modified, ..Default::default() };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.accent, s.accent);
+        assert_eq!(back.sort, SortKey::Modified);
+    }
+}
