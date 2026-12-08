@@ -83,6 +83,8 @@ Once installed, `rusty --set-default` and `rusty --unset-default` switch the def
 cargo run -- ~/Pictures
 ```
 
+[WALKTHROUGH.md](WALKTHROUGH.md) explains how Rusty works, file by file.
+
 Code layout: `src/window/` (UI), `src/fileops.rs` (file model and operations, run off the UI thread), `src/settings.rs`, `src/integration.rs` (bookmarks, default-app wiring), `src/style.rs` + `data/*.css` (the look), `src/blocks.rs` (Blocks mode textures and font). Settings live in `~/.config/rusty/settings.json`.
 
 ## Credits
