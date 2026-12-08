@@ -71,6 +71,12 @@ pub struct Win {
     selection: gtk::MultiSelection,
     grid: gtk::GridView,
     details: gtk::ColumnView,
+    /// Details columns by sort key; clicking a header sorts the folder.
+    sort_cols: Vec<(SortKey, gtk::ColumnViewColumn)>,
+    /// Set while we move the header arrow ourselves, so it isn't taken as a click.
+    syncing_header: Cell<bool>,
+    /// Filled by the header sorters with the key of the primary column.
+    sort_probe: Rc<Cell<Option<SortKey>>>,
     view_stack: gtk::Stack,
     empty: gtk::Label,
     ctx_popover: gtk::PopoverMenu,
@@ -133,6 +139,8 @@ impl Win {
         win.install_view_shortcuts();
         win.connect_signals();
         win.apply_view(view);
+        win.sync_sort_header();
+        win.connect_sort_header();
         win.build_pane();
         win.navigate(folder, false, select.map(Select::one).unwrap_or_else(Select::none));
         win
@@ -257,7 +265,8 @@ impl Win {
 
         let details = gtk::ColumnView::builder().model(&selection).enable_rubberband(true).build();
         details.add_css_class("details");
-        views::add_detail_columns(&details, weak);
+        let sort_probe = Rc::new(Cell::new(None));
+        let sort_cols = views::add_detail_columns(&details, weak, &sort_probe);
         let list_scroll = gtk::ScrolledWindow::builder()
             .vexpand(true)
             .margin_start(18)
@@ -312,6 +321,9 @@ impl Win {
             selection,
             grid,
             details,
+            sort_cols,
+            syncing_header: Cell::new(false),
+            sort_probe,
             view_stack,
             empty,
             ctx_popover,
@@ -764,6 +776,45 @@ impl Win {
         let items = (0..self.store.n_items()).filter_map(|i| self.store.item(i).as_ref().and_then(item_of)).collect();
         let keep = self.selected_names();
         self.set_items(items, &keep);
+        self.sync_sort_header();
+    }
+
+    /// Show the current sort key and direction as the header arrow.
+    fn sync_sort_header(&self) {
+        let (key, rev) = {
+            let sh = shared();
+            let s = sh.settings.borrow();
+            (s.sort, s.sort_reverse)
+        };
+        let col = self.sort_cols.iter().find(|(k, _)| *k == key).map(|(_, c)| c);
+        let order = if rev { gtk::SortType::Descending } else { gtk::SortType::Ascending };
+        self.syncing_header.set(true);
+        self.details.sort_by_column(col, order);
+        self.syncing_header.set(false);
+    }
+
+    /// Header clicks: a new column sorts descending, the same column again flips it.
+    fn connect_sort_header(self: &Rc<Self>) {
+        let Some(sorter) = self.details.sorter() else { return };
+        let weak = self.weak();
+        sorter.connect_changed(move |sorter, _| {
+            let Some(s) = weak.upgrade() else { return };
+            if s.syncing_header.get() {
+                return;
+            }
+            // The view sorter asks the primary column's sorter first, and
+            // ours always answer, so one compare tells which header was clicked.
+            s.sort_probe.set(None);
+            // (Two distinct objects: GTK short-cuts comparing an item with itself.)
+            let (a, b) = (glib::Object::new::<glib::Object>(), glib::Object::new::<glib::Object>());
+            sorter.compare(&a, &b);
+            let Some(key) = s.sort_probe.take() else {
+                // Can't sort by "nothing": put the arrow back.
+                s.sync_sort_header();
+                return;
+            };
+            actions::sort_by(&s.app, key);
+        });
     }
 
     // ------------------------------------------------------------ view helpers
