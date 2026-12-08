@@ -15,10 +15,11 @@ pub enum Mode {
     Dark,
     Aero,
     Blocks,
+    Retro,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 5] = [Mode::System, Mode::Light, Mode::Dark, Mode::Aero, Mode::Blocks];
+    pub const ALL: [Mode; 6] = [Mode::System, Mode::Light, Mode::Dark, Mode::Aero, Mode::Blocks, Mode::Retro];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -27,6 +28,7 @@ impl Mode {
             Mode::Dark => "Dark",
             Mode::Aero => "Aero",
             Mode::Blocks => "Blocks",
+            Mode::Retro => "Retro",
         }
     }
 
@@ -35,7 +37,7 @@ impl Mode {
         match self {
             Mode::System => None,
             Mode::Dark | Mode::Blocks => Some(true),
-            Mode::Light | Mode::Aero => Some(false),
+            Mode::Light | Mode::Aero | Mode::Retro => Some(false),
         }
     }
 }

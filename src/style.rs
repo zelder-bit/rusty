@@ -1,5 +1,5 @@
 //! Flat, tile-based styling. The CSS lives in `data/style.css` (plus
-//! `data/fixed.css` for every mode but System, and `data/aero.css` or `data/blocks.css` for Aero and Blocks mode); `@@name@@` tokens are filled from the
+//! `data/fixed.css` for every mode but System, and `data/aero.css`, `data/blocks.css` or `data/retro.css` for Aero, Blocks and Retro mode); `@@name@@` tokens are filled from the
 //! mode's palette at runtime so the accent colour and mode change live.
 
 use crate::settings::{Accent, Mode};
@@ -9,6 +9,7 @@ use std::cell::Cell;
 const TEMPLATE: &str = include_str!("../data/style.css");
 const AERO: &str = include_str!("../data/aero.css");
 const BLOCKS: &str = include_str!("../data/blocks.css");
+const RETRO: &str = include_str!("../data/retro.css");
 const FIXED: &str = include_str!("../data/fixed.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
@@ -71,16 +72,17 @@ impl Mode {
                 border: "rgba(255,255,255,0.10)",
                 theme_accent: "@theme_selected_bg_color",
             },
-            // Glossy sky-and-glass; data/aero.css layers the gloss on top.
+            // Frutiger Aero: Aqua Fetch's sky painting behind glossy aqua
+            // glass; data/aero.css layers the art and the gloss on top.
             Mode::Aero => Palette {
-                bg: "#eef8ff",
-                fg: "#10314a",
-                fg_dim: "#4f7591",
-                pane_bg: "rgba(255,255,255,0.6)",
+                bg: "#d9f1ff",
+                fg: "#0b2e47",
+                fg_dim: "#3f6b8a",
+                pane_bg: "rgba(255,255,255,0.55)",
                 surface: "#ffffff",
-                hover: "rgba(80,170,230,0.12)",
-                border: "rgba(70,130,180,0.35)",
-                theme_accent: "#2a8fd6",
+                hover: "rgba(40,180,230,0.14)",
+                border: "rgba(60,140,190,0.40)",
+                theme_accent: "#139fe0",
             },
             // Earthy voxel world; data/blocks.css adds textures and the pixel font.
             Mode::Blocks => Palette {
@@ -92,6 +94,18 @@ impl Mode {
                 hover: "rgba(255,240,200,0.10)",
                 border: "rgba(0,0,0,0.55)",
                 theme_accent: "#5f9e3a",
+            },
+            // Mid-90s desktop: teal backdrop, grey bevelled blocks, navy
+            // highlights; data/retro.css draws the bevels.
+            Mode::Retro => Palette {
+                bg: "#008080",
+                fg: "#000000",
+                fg_dim: "#404040",
+                pane_bg: "#c0c0c0",
+                surface: "#ffffff",
+                hover: "rgba(0,0,128,0.10)",
+                border: "#808080",
+                theme_accent: "#000080",
             },
         }
     }
@@ -108,6 +122,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::System => TEMPLATE.to_string(),
         Mode::Aero => format!("{TEMPLATE}\n{FIXED}\n{AERO}"),
         Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),
+        Mode::Retro => format!("{TEMPLATE}\n{FIXED}\n{RETRO}"),
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
@@ -120,6 +135,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@border@@", p.border)
         .replace("@@tex@@", &crate::blocks::texture_dir().to_string_lossy())
         .replace("@@pixel_font@@", crate::blocks::FONT_FAMILY)
+        .replace("@@aero_bg@@", &crate::aero::background_path().to_string_lossy())
 }
 
 thread_local! {

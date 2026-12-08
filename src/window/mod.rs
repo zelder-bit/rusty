@@ -166,6 +166,9 @@ impl Win {
         ] {
             let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(action).valign(gtk::Align::Center).build();
             b.add_css_class("nav");
+            if action == "win.up" {
+                b.add_css_class("up");
+            }
             hb.pack_start(&b);
         }
 
@@ -201,6 +204,7 @@ impl Win {
         body.append(&pane_scroll);
 
         let main = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+        main.add_css_class("main");
         body.append(&main);
 
         let heading = gtk::Label::builder().xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
@@ -278,6 +282,7 @@ impl Win {
         empty.add_css_class("empty-label");
 
         let view_stack = gtk::Stack::builder().vexpand(true).transition_type(gtk::StackTransitionType::Crossfade).build();
+        view_stack.add_css_class("view");
         view_stack.add_named(&grid_scroll, Some(View::Tiles.page()));
         view_stack.add_named(&list_scroll, Some(View::List.page()));
         view_stack.add_named(&empty, Some("empty"));
