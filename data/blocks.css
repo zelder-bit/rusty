@@ -157,8 +157,10 @@ popover > contents {
   background-color: #2e2925;
   background-image: url("file://@@tex@@/bedrock.png");
   border: 3px solid #121010;
-  box-shadow: inset 3px 3px rgba(255,255,255,0.12), inset -3px -3px rgba(0,0,0,0.5);
 }
+/* Bevel on the child: GTK reads a popover's inset shadows as room for an
+   outer one, leaving a see-through band that turns black without a compositor. */
+popover > contents > * { box-shadow: inset 3px 3px rgba(255,255,255,0.12), inset -3px -3px rgba(0,0,0,0.5); }
 popover > arrow { background-color: #2e2925; }
 .banner {
   background-image: url("file://@@tex@@/speckle.png");

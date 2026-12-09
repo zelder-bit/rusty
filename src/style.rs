@@ -3,7 +3,7 @@
 //! mode's palette at runtime so the accent colour and mode change live.
 
 use crate::settings::{Accent, Mode};
-use gtk::{CssProvider, gdk};
+use gtk::{CssProvider, gdk, prelude::*};
 use std::cell::Cell;
 
 const TEMPLATE: &str = include_str!("../data/style.css");
@@ -210,7 +210,38 @@ pub fn install(provider: &CssProvider) {
     if let Some(display) = gdk::Display::default() {
         #[allow(deprecated)]
         gtk::style_context_add_provider_for_display(&display, provider, PRIORITY);
+        install_square_corners(&display);
     }
+}
+
+/// Without a compositor (xfwm4's turned off, or one GTK can't use), X11
+/// windows can't be see-through, so whatever a menu, popover or dialog
+/// leaves unpainted outside its rounded border comes out black: dark
+/// corners, and dark wedges beside a popover's tail. These rules square
+/// those surfaces off in every mode. They sit above the mode's own rules and
+/// switch on and off as the compositor does. Only the outer corners change:
+/// inset shadows (Retro's bevels and the like) stay inside the surface.
+const SQUARE_CORNERS: &str = "popover > contents, popover > arrow, window.rusty-dialog, tooltip { border-radius: 0; }";
+
+fn install_square_corners(display: &gdk::Display) {
+    let square = CssProvider::new();
+    let update = {
+        let square = square.clone();
+        move |display: &gdk::Display| {
+            #[allow(deprecated)]
+            square.load_from_data(if display.is_composited() { "" } else { SQUARE_CORNERS });
+        }
+    };
+    update(display);
+    display.connect_composited_notify(update);
+    #[allow(deprecated)]
+    gtk::style_context_add_provider_for_display(display, &square, PRIORITY + 1);
+}
+
+/// A popover's tail points at its button, but without a compositor the
+/// see-through space around it turns black, so it only shows when composited.
+pub fn tail_when_composited(pop: &gtk::Popover) {
+    pop.connect_show(|pop| pop.set_has_arrow(pop.display().is_composited()));
 }
 
 #[cfg(test)]
