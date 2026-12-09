@@ -4,7 +4,7 @@
 
 use super::{Select, Win, plural};
 use crate::ai::{self, Provider, cli, context, plan, search};
-use crate::dialog::{self, DialogSpec};
+use crate::dialog::{self, DialogSpec, ScrollDialog};
 use crate::fileops;
 use crate::shared;
 
@@ -242,7 +242,7 @@ impl Win {
             self.show_answer(&format!("“{name}” looks tidy"), body);
             return;
         }
-        let d = AiDialog::new(&self.window, &format!("Tidy up “{name}”"), summary);
+        let d = ScrollDialog::new(&self.window, &format!("Tidy up “{name}”"), summary);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let mut checks = vec![];
         for m in &moves {
@@ -326,7 +326,7 @@ impl Win {
             self.show_banner("The AI didn't suggest any new names", false);
             return;
         }
-        let d = AiDialog::new(&self.window, "Smart rename", "Untick any you want to keep, or edit a new name.");
+        let d = ScrollDialog::new(&self.window, "Smart rename", "Untick any you want to keep, or edit a new name.");
         let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let mut rows = vec![];
         for r in &renames {
@@ -426,7 +426,7 @@ impl Win {
         if partial {
             sub.push_str(" · the folder is very large, so not everything was searched");
         }
-        let d = AiDialog::new(&self.window, "Search results", &sub);
+        let d = ScrollDialog::new(&self.window, "Search results", &sub);
         if hits.is_empty() {
             let l = gtk::Label::builder().label("Nothing matched. Try describing it differently.").xalign(0.0).build();
             l.add_css_class("dialog-body");
@@ -456,7 +456,7 @@ impl Win {
     // ------------------------------------------------------------ answers
 
     fn show_answer(&self, title: &str, text: &str) {
-        let d = AiDialog::new(&self.window, title, "");
+        let d = ScrollDialog::new(&self.window, title, "");
         let l = gtk::Label::builder().xalign(0.0).yalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).selectable(true).build();
         let markup = markdown_to_pango(text);
         if pango::parse_markup(&markup, '\0').is_ok() {
@@ -482,7 +482,7 @@ impl Win {
     // ------------------------------------------------------------ settings
 
     fn ai_settings(self: &Rc<Self>) {
-        let d = AiDialog::new(
+        let d = ScrollDialog::new(
             &self.window,
             "AI Settings",
             "Rusty uses the AI tool you already have installed and signed in to. It only asks the AI \
@@ -826,87 +826,6 @@ fn markdown_to_pango(md: &str) -> String {
         out.push(if heading { format!("<b>{s}</b>") } else { format!("{prefix}{s}") });
     }
     out.join("\n")
-}
-
-/// A larger, scrollable flat dialog for AI results and settings.
-struct AiDialog {
-    window: gtk::Window,
-    scroll: gtk::ScrolledWindow,
-    buttons: gtk::Box,
-}
-
-impl AiDialog {
-    fn new(parent: &impl IsA<gtk::Window>, title: &str, subtitle: &str) -> Self {
-        let window = gtk::Window::builder()
-            .transient_for(parent)
-            .modal(true)
-            .decorated(false)
-            .default_width(620)
-            .default_height(520)
-            .build();
-        window.add_css_class("rusty-dialog");
-        window.add_css_class("ai-dialog");
-        let bx = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .margin_top(22)
-            .margin_bottom(22)
-            .margin_start(26)
-            .margin_end(26)
-            .build();
-        let t = gtk::Label::builder().label(title).xalign(0.0).ellipsize(pango::EllipsizeMode::Middle).build();
-        t.add_css_class("dialog-title");
-        bx.append(&t);
-        if !subtitle.is_empty() {
-            let s = gtk::Label::builder().label(subtitle).xalign(0.0).wrap(true).build();
-            s.add_css_class("dialog-body");
-            bx.append(&s);
-        }
-        let scroll = gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-        bx.append(&scroll);
-        let buttons = gtk::Box::builder().spacing(8).halign(gtk::Align::End).margin_top(8).build();
-        let close = gtk::Button::with_label("Close");
-        {
-            let w = window.clone();
-            close.connect_clicked(move |_| w.destroy());
-        }
-        buttons.append(&close);
-        bx.append(&buttons);
-        window.set_child(Some(&bx));
-        let keys = gtk::EventControllerKey::new();
-        {
-            let w = window.clone();
-            keys.connect_key_pressed(move |_, key, _, _| {
-                if key == gdk::Key::Escape {
-                    w.destroy();
-                    glib::Propagation::Stop
-                } else {
-                    glib::Propagation::Proceed
-                }
-            });
-        }
-        window.add_controller(keys);
-        AiDialog { window, scroll, buttons }
-    }
-
-    fn set_content(&self, w: &impl IsA<gtk::Widget>) {
-        self.scroll.set_child(Some(w));
-    }
-
-    /// Turn "Close" into "Cancel" and add a main button.
-    fn add_ok(&self, label: &str) -> gtk::Button {
-        if let Some(close) = self.buttons.first_child().and_downcast::<gtk::Button>() {
-            close.set_label("Cancel");
-        }
-        let ok = gtk::Button::with_label(label);
-        ok.add_css_class("suggested");
-        self.buttons.append(&ok);
-        ok
-    }
-
-    fn present(&self) {
-        self.window.present();
-    }
 }
 
 #[cfg(test)]
