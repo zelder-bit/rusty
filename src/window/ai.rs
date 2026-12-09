@@ -257,11 +257,18 @@ impl Win {
         let ok = d.add_ok(&format!("Move {}", plural(moves.len(), "item")));
         update_count(&ok, &checks, "Move", "item");
         let w = self.weak();
-        let win = d.window.clone();
+        let win = d.window.downgrade();
+        let checks: Vec<_> = checks.iter().map(|c| c.downgrade()).collect();
         ok.connect_clicked(move |_| {
-            let chosen: Vec<plan::Move> =
-                moves.iter().zip(&checks).filter(|(_, c)| c.is_active()).map(|(m, _)| m.clone()).collect();
-            win.destroy();
+            let chosen: Vec<plan::Move> = moves
+                .iter()
+                .zip(&checks)
+                .filter(|(_, c)| c.upgrade().is_some_and(|c| c.is_active()))
+                .map(|(m, _)| m.clone())
+                .collect();
+            if let Some(win) = win.upgrade() {
+                win.destroy();
+            }
             let Some(s) = w.upgrade() else { return };
             if chosen.is_empty() {
                 return;
@@ -317,7 +324,8 @@ impl Win {
                     names.iter().take(context::MAX_ENTRIES).filter_map(|n| context::Entry::read(&dir2.join(n))).collect();
                 let prompt = plan::rename_prompt(&folder, &context::listing(&entries, names.len()), &context::snippets(&dir2, &entries), &wish);
                 let reply = ai::ask_typed::<plan::RenameReply>(p, &prompt, &plan::rename_schema())?;
-                Ok((plan::check_renames(reply, &names, &existing), names, existing))
+                let files: std::collections::HashSet<String> = entries.iter().filter(|e| !e.is_dir).map(|e| e.name.clone()).collect();
+                Ok((plan::check_renames(reply, &names, &existing, &files), names, existing))
             },
             move |s, (renames, names, existing)| s.preview_renames(dir, renames, names, existing),
         );
@@ -342,25 +350,29 @@ impl Win {
         let checks: Vec<gtk::CheckButton> = rows.iter().map(|(c, _)| c.clone()).collect();
         update_count(&ok, &checks, "Rename", "item");
         let w = self.weak();
-        let win = d.window.clone();
+        let win = d.window.downgrade();
+        let rows: Vec<_> = rows.iter().map(|(c, e)| (c.downgrade(), e.downgrade())).collect();
         ok.connect_clicked(move |_| {
             // Edited names go through the same checks as the AI's.
             let reply = plan::RenameReply {
                 renames: renames
                     .iter()
                     .zip(&rows)
-                    .filter(|(_, (c, _))| c.is_active())
-                    .map(|(r, (_, e))| plan::RenameProposal { from: r.from.clone(), to: e.text().to_string(), reason: String::new() })
+                    .filter_map(|(r, (c, e))| Some((r, c.upgrade()?, e.upgrade()?)))
+                    .filter(|(_, c, _)| c.is_active())
+                    .map(|(r, _, e)| plan::RenameProposal { from: r.from.clone(), to: e.text().to_string(), reason: String::new() })
                     .collect(),
             };
             let wanted = reply.renames.len();
-            let chosen = plan::check_renames(reply, &names, &existing);
+            let chosen = plan::check_renames(reply, &names, &existing, &Default::default());
             let Some(s) = w.upgrade() else { return };
             if chosen.len() < wanted {
                 s.show_banner("Some new names clash or aren't valid file names; fix or untick them", true);
                 return;
             }
-            win.destroy();
+            if let Some(win) = win.upgrade() {
+                win.destroy();
+            }
             if chosen.is_empty() {
                 return;
             }
@@ -440,13 +452,15 @@ impl Win {
                 lb.append(&hit_row(&h.candidate, root));
             }
             let w = self.weak();
-            let win = d.window.clone();
+            let win = d.window.downgrade();
             let paths: Vec<PathBuf> = hits.iter().map(|h| h.candidate.path.clone()).collect();
             lb.connect_row_activated(move |_, row| {
                 let Some(path) = paths.get(row.index() as usize) else { return };
                 let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return };
                 let Some(s) = w.upgrade() else { return };
-                win.destroy();
+                if let Some(win) = win.upgrade() {
+                    win.destroy();
+                }
                 s.navigate(gio::File::for_path(parent), true, Select::one(name.to_string_lossy()));
                 s.focus_view();
             });
@@ -523,11 +537,12 @@ fn plan_row(text: &str, reason: &str, editor: Option<&gtk::Entry>) -> (gtk::Box,
 
 /// Keep the OK button's label in step with the ticked rows.
 fn update_count(ok: &gtk::Button, checks: &[gtk::CheckButton], verb: &'static str, word: &'static str) {
-    let all = Rc::new(checks.to_vec());
+    let all: Rc<Vec<_>> = Rc::new(checks.iter().map(|c| c.downgrade()).collect());
     for c in checks {
-        let (ok, all) = (ok.clone(), all.clone());
+        let (ok, all) = (ok.downgrade(), all.clone());
         c.connect_toggled(move |_| {
-            let n = all.iter().filter(|c| c.is_active()).count();
+            let Some(ok) = ok.upgrade() else { return };
+            let n = all.iter().filter_map(|c| c.upgrade()).filter(|c| c.is_active()).count();
             ok.set_label(&format!("{verb} {}", plural(n, word)));
             ok.set_sensitive(n > 0);
         });
@@ -555,4 +570,35 @@ fn hit_row(c: &search::Candidate, root: &Path) -> gtk::Box {
     text.append(&m);
     row.append(&text);
     row
+}
+
+#[cfg(test)]
+mod leak_tests {
+    use super::*;
+
+    /// A closed AI dialog must be freed, with its buttons and rows. Needs a
+    /// display (e.g. `xvfb-run cargo test`); skipped without one.
+    #[test]
+    fn closed_dialogs_are_freed() {
+        if gtk::init().is_err() {
+            eprintln!("no display; skipping");
+            return;
+        }
+        let parent = gtk::Window::new();
+        let d = ScrollDialog::new(&parent, "t", "s");
+        let ok = d.add_ok("x");
+        let (row, check) = plan_row("a", "b", Some(&gtk::Entry::new()));
+        update_count(&ok, std::slice::from_ref(&check), "Move", "item");
+        d.set_content(&row);
+        let (win, okw, cw) = (d.window.downgrade(), ok.downgrade(), check.downgrade());
+        drop((ok, row, check));
+        d.present();
+        d.window.destroy();
+        drop(d);
+        for _ in 0..50 {
+            glib::MainContext::default().iteration(false);
+        }
+        assert!(win.upgrade().is_none() && okw.upgrade().is_none() && cw.upgrade().is_none());
+        parent.destroy();
+    }
 }

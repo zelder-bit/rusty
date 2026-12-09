@@ -140,16 +140,12 @@ impl ScrollDialog {
         bx.append(&scroll);
         let buttons = button_row();
         let close = gtk::Button::with_label("Close");
-        {
-            let w = window.clone();
-            close.connect_clicked(move |_| w.destroy());
-        }
+        // Handlers hold the window weakly: a strong ref from inside it would
+        // keep the whole dialog alive after it closes.
+        close.connect_clicked(glib::clone!(#[weak] window, move |_| window.destroy()));
         buttons.append(&close);
         bx.append(&buttons);
-        {
-            let w = window.clone();
-            on_escape(&window, move || w.destroy());
-        }
+        on_escape(&window, glib::clone!(#[weak] window, move || window.destroy()));
         ScrollDialog { window, scroll, buttons }
     }
 
