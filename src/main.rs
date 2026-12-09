@@ -11,6 +11,7 @@ mod fileops;
 mod integration;
 mod markdown;
 mod net;
+mod packing;
 mod settings;
 mod style;
 mod updates;
@@ -212,6 +213,7 @@ fn main() -> glib::ExitCode {
         style::install(&sh.provider);
         blocks::write_textures();
         aero::write_background();
+        packing::write_textures();
         install_icon();
         {
             let s = sh.settings.borrow();
