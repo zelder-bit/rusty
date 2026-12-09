@@ -141,6 +141,7 @@ pub fn register_app_actions(app: &gtk::Application) {
         ("win.back", &["<Alt>Left"][..]),
         ("win.forward", &["<Alt>Right"]),
         ("win.up", &["<Alt>Up"]),
+        ("win.home", &["<Alt>Home"]),
         ("win.location", &["<Control>l"]),
         ("win.search", &["<Control>f"]),
         ("win.new-window", &["<Control>n"]),
