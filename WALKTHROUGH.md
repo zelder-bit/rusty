@@ -2172,6 +2172,7 @@ mod tests {
 | `reads_old_and_partial_files` | `settings.rs` | old and partial settings files load; bad accents are rejected |
 | `roundtrip` | `settings.rs` | settings survive saving and loading |
 | `no_tokens_left` | `style.rs` | every mode's CSS has all its `@@tokens@@` filled in |
+| `theme_swatch_previews_the_applied_accent` | `style.rs` | the "Theme" accent swatch shows the colour picking it applies, in every mode |
 | `parses_clipboard_formats` | `window/clipboard.rs` | both clipboard formats, `cut` vs `copy`, comments |
 | `textures_have_the_right_size` | `blocks.rs` | every generated texture has the right number of pixels |
 | `compares_versions` | `updates.rs` | `0.1.10` is newer than `0.1.9`; bad replies are failures |

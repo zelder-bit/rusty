@@ -111,6 +111,12 @@ impl Mode {
     }
 }
 
+/// Whether the "Theme" accent follows the XFCE theme's selection colour in
+/// this mode (false: the mode brings its own accent, e.g. Aero's sky blue).
+pub fn theme_accent_follows_xfce(mode: Mode) -> bool {
+    mode.palette().theme_accent.starts_with('@')
+}
+
 pub fn build_css(accent: &Accent, mode: Mode) -> String {
     let p = mode.palette();
     let accent = match accent {
@@ -126,6 +132,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
+        .replace("@@theme_accent@@", p.theme_accent)
         .replace("@@bg@@", p.bg)
         .replace("@@fg_dim@@", p.fg_dim)
         .replace("@@fg@@", p.fg)
@@ -179,6 +186,20 @@ mod tests {
                 let css = build_css(&accent, mode);
                 assert!(!css.contains("@@"), "{mode:?} left a token");
             }
+        }
+    }
+
+    #[test]
+    fn theme_swatch_previews_the_applied_accent() {
+        for mode in Mode::ALL {
+            let css = build_css(&Accent::Theme, mode);
+            let applied = css.lines().next().unwrap()
+                .strip_prefix("@define-color rusty_accent ").unwrap()
+                .trim_end_matches(';').to_string();
+            assert!(
+                css.contains(&format!(".swatch.swatch-theme {{ background-color: {applied}; }}")),
+                "{mode:?}: Theme swatch doesn't show {applied}"
+            );
         }
     }
 }
