@@ -57,6 +57,7 @@ pub(super) fn ask_menu(selected: bool, with_folder_entries: bool) -> gio::Menu {
     let more = gio::Menu::new();
     if selected {
         more.append(Some("Smart Rename…"), Some("win.ai-rename"));
+        more.append(Some("Find a Home for It…"), Some("win.smart-drop-selected"));
     } else {
         more.append(Some("Smart Rename All Files…"), Some("win.ai-rename-all"));
         more.append(Some("Search with AI…"), Some("win.ai-search"));
@@ -202,7 +203,7 @@ impl Win {
 
     /// `run_busy` with the AI tool: `work` gets the provider, and the flag
     /// that Stop sets (for `Provider::ask`).
-    fn ai_run<T: Send + 'static>(
+    pub(super) fn ai_run<T: Send + 'static>(
         self: &Rc<Self>,
         doing: &str,
         work: impl FnOnce(&dyn Provider, &AtomicBool) -> Result<T, String> + Send + 'static,
@@ -619,7 +620,7 @@ fn plan_row(text: &str, reason: &str, editor: Option<&gtk::Entry>) -> (gtk::Box,
 }
 
 /// Keep the OK button's label in step with the ticked rows.
-fn update_count(ok: &gtk::Button, checks: &[gtk::CheckButton], verb: &'static str, word: &'static str) {
+pub(super) fn update_count(ok: &gtk::Button, checks: &[gtk::CheckButton], verb: &'static str, word: &'static str) {
     let all: Rc<Vec<_>> = Rc::new(checks.iter().map(|c| c.downgrade()).collect());
     for c in checks {
         let (ok, all) = (ok.downgrade(), all.clone());

@@ -431,3 +431,24 @@ button.chat-resume {
 .chat-tag { color: @stamp_red; border-color: @stamp_red; }
 button.chat-more { color: @stamp_red; }
 .chats-panel .dim { color: #5a3e22; }
+
+/* ---------- smart drop: a shipping label stuck on the box; bubble wrap over it while hovered ---------- */
+.smart-drop {
+  background-color: @@surface@@;
+  background-image: url("file://@@wrap@@/fibers.png");
+  color: @ink;
+  border: 2px dashed @stamp_red;
+  border-radius: 3px;
+  box-shadow: 0 3px 8px rgba(40,20,0,0.35), inset 0 0 0 3px @@surface@@;
+}
+.smart-drop .smart-drop-glyph { color: @stamp_red; }
+.smart-drop .smart-drop-title { letter-spacing: 1px; }
+.smart-drop .smart-drop-hint { color: #5a3e22; }
+.smart-drop:drop(active) {
+  background-color: @rusty_accent;
+  background-image: url("file://@@wrap@@/bubbles.png");
+  background-size: 24px 21px;
+  border: 2px solid @box_edge;
+  color: white;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+}

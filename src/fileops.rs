@@ -347,6 +347,17 @@ fn move_tree(src: &gio::File, dst: &gio::File) -> Result<(), glib::Error> {
 
 
 /// Copy or move `sources` (URIs) into `dest` (URI). Returns error messages.
+/// Whether `a` and `b` are on the same filesystem, so putting one into the
+/// other is a move (like Thunar) rather than a copy.
+pub fn same_filesystem(a: &gio::File, b: &gio::File) -> bool {
+    let id = |f: &gio::File| {
+        f.query_info("id::filesystem", gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+            .ok()
+            .and_then(|i| i.attribute_string("id::filesystem"))
+    };
+    matches!((id(a), id(b)), (Some(x), Some(y)) if x == y)
+}
+
 pub fn paste(sources: Vec<String>, dest: String, mv: bool) -> Vec<String> {
     let dest = gio::File::for_uri(&dest);
     let mut errors = vec![];

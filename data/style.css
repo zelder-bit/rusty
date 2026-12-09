@@ -205,6 +205,22 @@ columnview.details > listview > row:selected .dim { color: rgba(255,255,255,0.85
 .banner.error { background: #c62845; }
 .empty-label { font-size: 20px; font-weight: 300; color: @@fg_dim@@; }
 
+/* ---------- smart drop: a small target in the bottom corner while dragging ---------- */
+.smart-drop {
+  min-width: 180px; padding: 10px 18px 10px 14px;
+  background-color: @@surface@@; color: @@fg@@;
+  border: 2px dashed @rusty_accent;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.22);
+}
+.smart-drop-glyph { font-size: 24px; color: @rusty_accent; }
+.smart-drop-title { font-weight: 700; }
+.smart-drop-hint { font-size: 11px; color: @@fg_dim@@; }
+.smart-drop:drop(active) { background-color: @rusty_accent; color: white; border-style: solid; border-color: @rusty_accent; }
+.smart-drop:drop(active) .smart-drop-glyph,
+.smart-drop:drop(active) .smart-drop-hint { color: white; }
+window.rusty-dialog.smart-drop-dialog dropdown > button { min-width: 0; padding: 2px 8px; }
+window.rusty-dialog.smart-drop-dialog .smart-drop-row { padding-bottom: 8px; border-bottom: 1px solid @@border@@; }
+
 /* ---------- popovers & dialogs ---------- */
 popover > contents {
   background: @@surface@@;

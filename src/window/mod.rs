@@ -7,7 +7,7 @@
 //! `listing` (loading, sorting, filter and status bar), `banner`, `views`
 //! (tiles, details list, thumbnails, drag source), `pane` (sidebar),
 //! `personalize` (accent/mode popover), `chats` (the recent chats panel),
-//! `menus`, `actions`, `clipboard` and `ai`.
+//! `menus`, `actions`, `clipboard`, `ai` and `smart_drop`.
 
 mod actions;
 mod app_actions;
@@ -23,6 +23,7 @@ mod navigation;
 mod pane;
 mod personalize;
 mod signals;
+mod smart_drop;
 mod updates;
 mod views;
 
@@ -108,6 +109,8 @@ pub struct Win {
     pane: gtk::Box,
     chats_revealer: gtk::Revealer,
     chats_list: gtk::Box,
+    /// The Smart drop target, shown while something is dragged over the window.
+    smart_zone: gtk::Revealer,
     swatches: RefCell<Vec<(gtk::Button, crate::settings::Accent)>>,
     volume_monitor: gio::VolumeMonitor,
     banner_gen: Rc<Cell<u64>>,
@@ -171,6 +174,7 @@ impl Win {
         let win = Rc::new_cyclic(|weak: &Weak<Win>| Self::build(app, window, weak, folder.clone()));
         win.init_actions();
         win.init_ai();
+        win.init_smart_drop();
         win.install_view_shortcuts();
         win.connect_signals();
         win.apply_view(view);

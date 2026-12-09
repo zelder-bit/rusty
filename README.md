@@ -41,6 +41,7 @@ Uses the AI tool you already have (Claude Code, OpenCode, Codex or Gemini CLI):
 - **Summarize** or **Explain** a folder
 - **Tidy Up**: a plan for sorting files into subfolders, ticked through before anything moves
 - **Smart Rename**: names from content and dates, editable before they apply
+- **Smart drop**: drag files onto the small **Smart drop** corner that appears while you drag, and the AI picks the folder each one belongs in, with a reason. Confirm or correct every pick before anything moves; Rusty learns from your corrections. Dropping anywhere else still drops straight into the folder.
 - **Search with AI**: "PDFs from last week about invoices". Only your words are sent. Or download the **built-in search** (about 140 MB) and nothing leaves your computer.
 
 The AI only suggests. Rusty checks every suggestion and does the file work itself.
