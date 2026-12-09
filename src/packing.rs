@@ -3,8 +3,8 @@
 //!
 //! Everything is drawn here with cairo (original art, nothing copied) and
 //! written as PNGs to the cache directory, where data/bubblewrap.css points
-//! at them. Drawing is deterministic, so the files are only rewritten when
-//! the art changes.
+//! at them. Drawing is deterministic, so the files only change when the art
+//! does.
 
 use gtk::{cairo, gdk, glib};
 use std::f64::consts::{PI, TAU};
@@ -23,7 +23,7 @@ const ART: &[(&str, i32, i32, Paint)] = &[
     ("fibers", 128, 128, fibers),
     ("bubbles", BUBBLE_W, BUBBLE_H, bubbles),
     ("bulge", 264, 264, bulge),
-    ("bulge-row", 48, 48, bulge_row),
+    ("bulge-row", STRIP_W, (STRIP_H * HIDPI) as i32, bulge_row),
     ("packing-tape", 64, 22, packing_tape),
     ("packing-tape-v", 26, 64, packing_tape_v),
     ("duct-tape", 64, 64, duct_tape),
@@ -32,13 +32,29 @@ const ART: &[(&str, i32, i32, Paint)] = &[
     ("fragile", 132, 50, fragile),
 ];
 
-/// Draw every texture into the cache (cheap; done once per start).
+/// Bump this whenever a painter changes. Drawing everything takes over a
+/// tenth of a second (the bulges are most of it), so a released build only
+/// redraws the cache when a file is missing or other art drew it.
+const ART_REV: u32 = 2;
+
+/// Make sure every texture is in the cache (called once per start).
 pub fn write_textures() {
+    use crate::blocks::write_if_changed;
     let dir = texture_dir();
+    let file = |name: &str| dir.join(format!("{name}.png"));
+    let stamp_file = dir.join("stamp");
+    let stamp = format!("{} art {ART_REV}", env!("CARGO_PKG_VERSION"));
+    let fresh = std::fs::read_to_string(&stamp_file).is_ok_and(|s| s == stamp) && ART.iter().all(|(name, ..)| file(name).is_file());
+    // A debug build always redraws, so art being worked on shows up.
+    if fresh && !cfg!(debug_assertions) {
+        return;
+    }
+    let mut complete = true;
     for (name, w, h, paint) in ART {
-        if let Some(png) = render_png(*w, *h, *paint) {
-            crate::blocks::write_if_changed(&dir.join(format!("{name}.png")), &png);
-        }
+        complete &= render_png(*w, *h, *paint).is_some_and(|png| write_if_changed(&file(name), &png));
+    }
+    if complete {
+        write_if_changed(&stamp_file, stamp.as_bytes());
     }
 }
 
@@ -151,8 +167,16 @@ const BUBBLE_H: i32 = 31; // 2 * ROW: tiles vertically
 
 /// Distance to the nearest bubble centre on the hex grid, and the offset to it.
 fn nearest_bubble(x: f64, y: f64) -> (f64, f64, f64) {
+    let (d, dx, dy, _) = two_nearest_bubbles(x, y);
+    (d, dx, dy)
+}
+
+/// The same, plus the distance to the second nearest centre: the two are
+/// equal on the lines where neighbouring bubbles' cells meet.
+fn two_nearest_bubbles(x: f64, y: f64) -> (f64, f64, f64, f64) {
     let row = (y / ROW).round();
     let mut best = (f64::MAX, 0.0, 0.0);
+    let mut second = f64::MAX;
     for r in [row - 1.0, row, row + 1.0] {
         let shift = if (r as i64).rem_euclid(2) == 1 { PITCH / 2.0 } else { 0.0 };
         let col = ((x - shift) / PITCH).round();
@@ -161,17 +185,20 @@ fn nearest_bubble(x: f64, y: f64) -> (f64, f64, f64) {
             let (dx, dy) = (x - cx, y - cy);
             let d = (dx * dx + dy * dy).sqrt();
             if d < best.0 {
+                second = best.0;
                 best = (d, dx, dy);
+            } else if d < second {
+                second = d;
             }
         }
     }
-    best
+    (best.0, best.1, best.2, second)
 }
 
-/// One point of bubble wrap film: a clear dome inside a bubble, thin film
-/// outside. `radius` lets the stretched textures swell the bubbles, and
-/// `stress` whitens the film the way over-stretched plastic does.
-fn film(x: f64, y: f64, radius: f64, stress: f64) -> [f64; 4] {
+/// One point of bubble wrap film lying flat: a clear dome inside a bubble,
+/// thin film outside.
+fn film(x: f64, y: f64) -> [f64; 4] {
+    let radius = RADIUS;
     let (d, dx, dy) = nearest_bubble(x, y);
     if d < radius {
         let t = d / radius;
@@ -190,70 +217,272 @@ fn film(x: f64, y: f64, radius: f64, stress: f64) -> [f64; 4] {
     } else {
         // The flat seam between bubbles: faint, with a seal ring at the bubble's foot.
         let ring = (1.0 - (d - radius) / 1.6).clamp(0.0, 1.0);
-        let a = 0.08 + ring * 0.20 + stress;
-        [0.94, 0.97, 1.0, a.min(0.85)]
+        [0.94, 0.97, 1.0, 0.08 + ring * 0.20]
     }
 }
 
 /// A seamless tile of plain bubble wrap.
 fn bubbles(cr: &cairo::Context, w: i32, h: i32) {
-    per_pixel(cr, w, h, |x, y| film(x, y, RADIUS, 0.0));
+    per_pixel(cr, w, h, film);
 }
 
-/// Wrap that is being pushed out from behind: the middle swells towards you,
-/// the bubbles at the edges are pulled long, and the seams between them are
-/// stretched white in streaks that radiate outward. Shown at 100% of a
-/// selected tile.
-fn bulge(cr: &cairo::Context, w: i32, h: i32) {
-    let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
-    let half = cx.min(cy);
-    // Source film is drawn larger than the tile wrap so a few big bubbles fill it.
-    let zoom = 0.62;
+// ------------------------------------------------- the bulge (selection)
+//
+// Whatever is selected is wrapped in a sheet that is being pushed out from
+// behind. Three things sell that: the middle bubbles swell towards you, the
+// film near the anchored edges is pulled long (the bubbles go oval and the
+// seams between them open up and whiten in streaks), and the whole sheet is
+// lit as one dome, bright on the top left and in shadow on the bottom right.
+
+/// Light from the top left and a little in front (a unit vector).
+const LIGHT: [f64; 3] = [-0.42, -0.56, 0.715];
+/// Halfway between the light and the viewer, for the glossy highlights.
+const HALF_LIGHT: [f64; 3] = [-0.227, -0.302, 0.926];
+/// The bulge textures are drawn at twice their on-screen size.
+const HIDPI: f64 = 2.0;
+
+/// Straight-alpha "over".
+fn over(top: [f64; 4], under: [f64; 4]) -> [f64; 4] {
+    let a = top[3] + under[3] * (1.0 - top[3]);
+    if a <= 0.0 {
+        return [0.0; 4];
+    }
+    let mix = |i: usize| (top[i] * top[3] + under[i] * under[3] * (1.0 - top[3])) / a;
+    [mix(0), mix(1), mix(2), a]
+}
+
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The integral of `smoothstep(a, b, t)` for t in 0..x (with a >= 0).
+fn smoothstep_area(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    (b - a) * (t.powi(3) - t.powi(4) / 2.0) + (x - b).max(0.0)
+}
+
+/// How the sheet is stretched from the middle of a bulge (0) to its rim (1):
+/// the film's own coordinate advances by `rate` per unit of distance on
+/// screen, so a low rate means the film is magnified or pulled long there.
+/// It is low in the middle (the bubbles swell towards you), about normal
+/// half way out, and lowest at the rim, where the sheet is held down.
+struct Pull {
+    centre: f64,
+    mid: f64,
+    rim: f64,
+    /// Where `rate` peaks: the film is at its most relaxed here.
+    knee: f64,
+}
+
+impl Pull {
+    fn rate(&self, r: f64) -> f64 {
+        self.centre + (self.mid - self.centre) * smoothstep(0.0, self.knee, r) - (self.mid - self.rim) * smoothstep(self.knee, 1.0, r)
+    }
+
+    /// The film coordinate at `r`: the integral of `rate`.
+    fn at(&self, r: f64) -> f64 {
+        self.centre * r + (self.mid - self.centre) * smoothstep_area(0.0, self.knee, r)
+            - (self.mid - self.rim) * smoothstep_area(self.knee, 1.0, r)
+    }
+}
+
+/// Smooth noise along a line that repeats every `period` cells, sharpened
+/// into streaks (0..1).
+fn streaks(t: f64, period: i64, lane: i64, seed: u32) -> f64 {
+    let i = t.floor();
+    let f = t - i;
+    let cell = |i: i64| noise(i.rem_euclid(period), lane, seed);
+    let (a, b) = (cell(i as i64), cell(i as i64 + 1));
+    let v = a + (b - a) * f * f * (3.0 - 2.0 * f);
+    smoothstep(0.45, 0.85, v)
+}
+
+/// One point of film that is being pulled along `dir` (a unit vector) until
+/// it is `pull` times longer that way than across. The bubbles keep most of
+/// their shape, so it is the seams between them that open up; `streak`
+/// (0..1) is how stress-whitened the seam is at this point.
+fn pulled_film(x: f64, y: f64, dir: (f64, f64), pull: f64, swell: f64, streak: f64) -> [f64; 4] {
+    let (nearest, dx, dy, second) = two_nearest_bubbles(x, y);
+    let radius = RADIUS * swell;
+    // A bubble is stiffer than the flat film: squeeze it along the pull here
+    // so that it comes out oval, not as long as the film around it, once
+    // the mapping stretches it.
+    let squeeze = pull.powf(0.5);
+    let (along, across) = ((dx * dir.0 + dy * dir.1) * squeeze, -dx * dir.1 + dy * dir.0);
+    let (u, v) = ((along * dir.0 - across * dir.1) / radius, (along * dir.1 + across * dir.0) / radius);
+    let t = (u * u + v * v).sqrt();
+    let strain = smoothstep(1.15, 2.4, pull);
+    if t < 1.0 {
+        // A clear dome: n is its surface normal.
+        let n = [u, v, (1.0 - t * t).sqrt()];
+        let dot = |l: [f64; 3]| (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0);
+        let lambert = dot(LIGHT);
+        let gloss = dot(HALF_LIGHT);
+        let spot = gloss.powi(90); // the crisp reflection of the light
+        let sheen = gloss.powi(10) * 0.30; // and the soft glow around it
+        let wall = smoothstep(0.78, 1.0, t).powi(2); // the bubble's wall, seen edge on
+        // Light that went in at the top left comes out as a bright crescent
+        // just inside the far wall.
+        let far = ((u * 0.6 + v * 0.8) / t.max(1e-6)).max(0.0);
+        let caustic = far.powi(3) * smoothstep(0.45, 0.80, t) * (1.0 - smoothstep(0.86, 1.0, t)) * 0.34;
+        // The side facing away from the light is in shade.
+        let shade = (far * t).powf(1.5) * 0.30 * (1.0 - caustic * 2.0).max(0.0);
+        let body = [0.93, 0.96, 1.0, 0.07 + lambert * 0.09 + strain * 0.05];
+        let shaded = over([0.20, 0.13, 0.08, shade], body);
+        let light = (spot * 0.95 + sheen + wall * 0.42 + caustic).min(0.96);
+        over([1.0, 1.0, 1.0, light], shaded)
+    } else {
+        // The flat seam. The seal ring at the bubble's foot, the bubble's
+        // shadow on the film below and to the right of it, and the milky
+        // streaks of plastic that has been stretched too far.
+        let out = (t - 1.0) * radius;
+        let ring = (1.0 - out / 1.5).clamp(0.0, 1.0);
+        let cast = ((u * 0.6 + v * 0.8) / t).max(0.0).powi(2) * (1.0 - out / 3.2).clamp(0.0, 1.0) * 0.30;
+        let milky = strain * (0.10 + 0.55 * streak);
+        // The weld between one bubble's cell and the next: a faint web that
+        // shows how far the sheet has been dragged.
+        let weld = (1.0 - (second - nearest) / 1.1).clamp(0.0, 1.0) * (0.16 + strain * 0.30);
+        let seam = [0.95, 0.97, 1.0, (0.07 + ring * 0.24 + milky + weld).min(0.85)];
+        over(seam, [0.20, 0.13, 0.08, cast * (1.0 - strain * 0.6)])
+    }
+}
+
+/// Light the whole sheet as one dome whose surface leans outward by `slope`
+/// (rise over run) along `out`, a unit vector: a soft highlight where it
+/// faces the light, a glossy glare (both scaled by `shine`), and shade
+/// where it turns away.
+fn dome_light(film: [f64; 4], out: (f64, f64), slope: f64, shine: f64) -> [f64; 4] {
+    let len = (slope * slope + 1.0).sqrt();
+    let n = [out.0 * slope / len, out.1 * slope / len, 1.0 / len];
+    let dot = |l: [f64; 3]| n[0] * l[0] + n[1] * l[1] + n[2] * l[2];
+    let lit = dot(LIGHT) - LIGHT[2];
+    let glare = dot(HALF_LIGHT).max(0.0).powi(18);
+    let mut c = film;
+    if lit < 0.0 {
+        c = over([0.16, 0.09, 0.04, (-lit * 0.62).min(0.58)], c);
+    } else {
+        c = over([1.0, 1.0, 1.0, (lit * 1.7 * shine).min(0.45)], c);
+    }
+    over([1.0, 1.0, 1.0, glare * 0.62 * shine], c)
+}
+
+/// Like `per_pixel`, but averages 2x2 samples: the stretched film is full
+/// of thin streaks that would otherwise shimmer.
+fn per_pixel_smooth(cr: &cairo::Context, w: i32, h: i32, f: impl Fn(f64, f64) -> [f64; 4]) {
     per_pixel(cr, w, h, |x, y| {
-        let (px, py) = ((x - cx) / half, (y - cy) / half);
-        // Rounded-square radius, so the corners stretch as much as the sides.
-        let r = (px.abs().powi(4) + py.abs().powi(4)).powf(0.25).min(1.0);
-        // Map outward with a curve that is flat at both ends: near the centre
-        // the film is magnified (the bubbles swell towards you); near the rim
-        // the radial scale collapses again, so bubbles and seams are dragged
-        // long in the direction they're being stretched.
-        let smooth = r * r * (3.0 - 2.0 * r);
-        let rs = 0.30 * r + 0.70 * smooth;
-        let k = if r > 1e-6 { rs / r } else { 0.30 };
-        let (sx, sy) = (px * k * half * zoom + 200.0, py * k * half * zoom + 200.0);
-        let swell = 1.0 + 0.18 * (1.0 - r * r); // the middle bubbles are inflated
-        // Stress-whitened streaks in the seams, radiating out, strongest at the rim.
-        let angle = py.atan2(px);
-        let streak = noise((angle * 34.0).floor() as i64, 0, 31);
-        let streak = if streak > 0.5 { (streak - 0.5) * 2.0 } else { 0.0 };
-        let stress = (r.powi(2) * (0.06 + streak * 0.55)).min(0.6);
-        let mut c = film(sx, sy, RADIUS * swell, stress);
-        // The rim where the sheet wraps over the edge: a bright roll.
-        if r > 0.94 {
-            let t = (r - 0.94) / 0.06;
-            c = [1.0, 1.0, 1.0, (c[3] + 0.30 * (1.0 - (2.0 * t - 1.0).powi(2))).min(0.9)];
+        let mut sum = [0.0; 4];
+        for (ox, oy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+            let [r, g, b, a] = f(x + ox, y + oy);
+            sum = [sum[0] + r * a, sum[1] + g * a, sum[2] + b * a, sum[3] + a];
         }
-        c
+        if sum[3] <= 0.0 {
+            return [0.0; 4];
+        }
+        [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3], sum[3] / 4.0]
     });
 }
 
-/// The same idea for a details-list row: repeats sideways, swells in the
-/// middle and stretches long at the top and bottom edges.
+/// The sheet over a selected tile, shown at 100% of it: a square pillow.
+fn bulge(cr: &cairo::Context, w: i32, h: i32) {
+    const PULL: Pull = Pull { centre: 0.50, mid: 0.86, rim: 0.16, knee: 0.45 };
+    let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+    // Half a tile on screen, in the film's own pixels.
+    let half = cx / HIDPI;
+    per_pixel_smooth(cr, w, h, |x, y| {
+        let (px, py) = ((x - cx) / cx, (y - cy) / cy);
+        // A rounded-square "radius", so the corners stretch as much as the sides.
+        let r = (px.powi(6) + py.powi(6)).powf(1.0 / 6.0).min(1.0);
+        let len = (px * px + py * py).sqrt().max(1e-9);
+        let dir = (px / len, py / len);
+        // Follow the ray from the middle out to this point through the film.
+        let (rate, k) = (PULL.rate(r), if r > 1e-6 { PULL.at(r) / r } else { PULL.centre });
+        let (sx, sy) = (px * k * half, py * k * half);
+        let pull = (k / rate).max(1.0);
+        // Stretch marks run along the pull, in broken streaks.
+        let turn = py.atan2(px) / TAU;
+        let lane = (r * 4.0 + noise(((turn * 96.0).floor() as i64).rem_euclid(96), 3, 31) * 4.0).floor() as i64;
+        let streak = streaks(turn * 330.0, 330, lane, 31) * 0.7 + streaks(turn * 90.0, 90, 0, 32) * 0.5;
+        let swell = 1.0 + 0.17 * (1.0 - r * r); // the middle bubbles are inflated
+        let c = pulled_film(sx, sy, dir, pull, swell, streak.min(1.0));
+        // The dome gets steeper towards the rim, then tucks under.
+        let grad = (px.powi(5), py.powi(5));
+        let glen = (grad.0 * grad.0 + grad.1 * grad.1).sqrt().max(1e-9);
+        let slope = 1.9 * r.powf(1.6) + 2.5 * smoothstep(0.90, 1.0, r);
+        let c = dome_light(c, (grad.0 / glen, grad.1 / glen), slope, 0.85);
+        // Where the sheet is held down: a tight dark crease.
+        over([0.12, 0.06, 0.02, smoothstep(0.93, 1.0, r) * 0.38], c)
+    });
+}
+
+/// On-screen height of the strip the row bulge is drawn for.
+const STRIP_H: f64 = 48.0;
+/// Its end caps are half as wide as it is tall; the middle repeats.
+const STRIP_CAP: f64 = 24.0;
+/// The middle is two bubbles long, so it repeats.
+const STRIP_MID: f64 = 44.0;
+const STRIP_W: i32 = ((STRIP_CAP * 2.0 + STRIP_MID) * HIDPI) as i32;
+
+/// The same sheet over anything long and low (a details row, the side
+/// pane's current place, a pressed button): a cushion with one row of fat
+/// bubbles along the middle, pulled long towards the top and bottom edges
+/// and round the two ends. It is a border-image: the caps keep their shape
+/// and the middle repeats, whatever the width.
 fn bulge_row(cr: &cairo::Context, w: i32, h: i32) {
-    let cy = h as f64 / 2.0;
-    // The film is drawn at 3/4 scale (bigger bubbles); 48px wide is still
-    // exactly one horizontal period of the grid, so the strip repeats.
-    let zoom = PITCH * 2.0 / w as f64;
-    per_pixel(cr, w, h, |x, y| {
-        let p = (y - cy) / cy;
-        let r = p.abs().min(1.0);
-        let smooth = r * r * (3.0 - 2.0 * r);
-        let rs = 0.35 * r + 0.65 * smooth;
-        let sy = 100.0 + p.signum() * rs * cy * zoom;
-        let swell = 1.0 + 0.15 * (1.0 - r * r);
-        let streak = noise((x / 3.0) as i64, 0, 41);
-        let stress = r.powi(2) * if streak > 0.5 { 0.40 } else { 0.06 };
-        film(x * zoom, sy, RADIUS * swell, stress)
+    const PULL: Pull = Pull { centre: 0.74, mid: 0.90, rim: 0.24, knee: 0.5 };
+    const CORNER: f64 = 13.0;
+    let half = STRIP_H / 2.0;
+    let rate_x = PITCH * 2.0 / STRIP_MID; // the middle: two bubbles per repeat
+    per_pixel_smooth(cr, w, h, |x, y| {
+        let (x, y) = (x / HIDPI, y / HIDPI);
+        let width = w as f64 / HIDPI;
+        // Outside the cushion's rounded outline there is no film at all.
+        let (qx, qy) = ((x - width / 2.0).abs() - (width / 2.0 - CORNER), (y - half).abs() - (half - CORNER));
+        let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() - CORNER;
+        if outside > 0.0 {
+            return [0.0; 4];
+        }
+        let edge = smoothstep(0.0, 3.0, -outside); // 0 at the outline, 1 inside
+        // Up and down: swollen in the middle, pulled long at the edges.
+        let v = (y - half) / half;
+        let ry = v.abs().min(1.0);
+        let sy = v.signum() * PULL.at(ry) * half;
+        let rate_y = PULL.rate(ry);
+        // Sideways: plain along the middle, pulled long round each end.
+        let (side, ex) = if x < STRIP_CAP {
+            (-1.0, (STRIP_CAP - x) / STRIP_CAP)
+        } else if x > width - STRIP_CAP {
+            (1.0, (x - (width - STRIP_CAP)) / STRIP_CAP)
+        } else {
+            (0.0, 0.0)
+        };
+        let cap_rate = rate_x * (1.0 - 0.72 * smoothstep(0.0, 1.0, ex));
+        let into_cap = rate_x * (ex - 0.72 * smoothstep_area(0.0, 1.0, ex)) * STRIP_CAP;
+        let sx = if side < 0.0 { -into_cap } else { (x.min(width - STRIP_CAP) - STRIP_CAP) * rate_x + into_cap };
+        let (dir, pull) = if cap_rate / rate_y >= 1.0 { ((0.0, 1.0), cap_rate / rate_y) } else { ((1.0, 0.0), rate_y / cap_rate) };
+        let streak = if dir.1 > 0.0 {
+            // 32 marks to each repeat of the middle, so the pattern repeats with it.
+            let mark = (x - STRIP_CAP) / STRIP_MID * 32.0;
+            let lane = (ry * 3.0 + noise(((mark / 4.0).floor() as i64).rem_euclid(8), 3, 41) * 3.0).floor() as i64;
+            streaks(mark, 32, lane, 41)
+        } else {
+            let lane = (ex * 3.0 + noise((y / 5.0).floor() as i64, 3, 42) * 3.0).floor() as i64;
+            streaks(y / 1.3, 1 << 20, lane, 42)
+        };
+        let swell = 1.0 + 0.16 * (1.0 - ry * ry) * (1.0 - ex * ex);
+        let c = pulled_film(sx, sy, dir, pull, swell, streak * edge);
+        // The cushion's height is profile(across) * profile(along); its
+        // surface leans outward along the downhill direction.
+        let profile = |t: f64| 1.0 - (1.0 - t).powf(2.2);
+        let lean = |t: f64| 2.2 * (1.0 - t).powf(1.2);
+        let (ax, ay) = (1.0 - ex, 1.0 - ry);
+        let (gx, gy) = (side * lean(ax) * profile(ay), v.signum() * profile(ax) * lean(ay));
+        let glen = (gx * gx + gy * gy).sqrt();
+        // (Less shine than a tile gets: there is text all along a row.)
+        let out = if glen > 1e-9 { (gx / glen, gy / glen) } else { (0.0, 1.0) };
+        let c = dome_light(c, out, glen * 0.85, 0.55);
+        let c = over([0.12, 0.06, 0.02, (1.0 - edge) * 0.40], c);
+        [c[0], c[1], c[2], c[3] * smoothstep(0.0, 0.8, -outside)]
     });
 }
 
@@ -416,5 +645,48 @@ mod tests {
     fn bubble_tile_matches_the_grid() {
         assert_eq!(BUBBLE_W as f64, PITCH * 2.0);
         assert_eq!(BUBBLE_H as f64, ROW * 2.0);
+    }
+
+    /// The film must not tear: its coordinate is the running total of the
+    /// rate it is pulled at, all the way from the middle to the rim.
+    #[test]
+    fn pull_adds_up() {
+        let pull = Pull { centre: 0.5, mid: 0.86, rim: 0.16, knee: 0.45 };
+        let (steps, mut sum) = (2000, 0.0);
+        for i in 0..steps {
+            sum += pull.rate((i as f64 + 0.5) / steps as f64) / steps as f64;
+            let r = (i + 1) as f64 / steps as f64;
+            assert!((pull.at(r) - sum).abs() < 1e-4, "at {r}: {} vs {sum}", pull.at(r));
+        }
+    }
+
+    /// bubblewrap.css cuts bulge-row.png into its two caps and its two
+    /// halves by pixel count.
+    #[test]
+    fn strip_matches_its_border_image_slices() {
+        let css = include_str!("../data/bubblewrap.css");
+        assert_eq!((STRIP_CAP * HIDPI, STRIP_H * HIDPI / 2.0), (48.0, 48.0));
+        assert!(css.contains("border-image-slice: 48;"));
+    }
+
+    /// The middle of the strip repeats: its two ends show the same film.
+    #[test]
+    fn strip_middle_repeats() {
+        let h = (STRIP_H * HIDPI) as i32;
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, STRIP_W, h).unwrap();
+        {
+            let cr = cairo::Context::new(&surface).unwrap();
+            bulge_row(&cr, STRIP_W, h);
+        }
+        surface.flush();
+        let stride = surface.stride() as usize;
+        let data = surface.data().unwrap();
+        let (left, right) = ((STRIP_CAP * HIDPI) as usize, ((STRIP_CAP + STRIP_MID) * HIDPI) as usize);
+        for y in 0..h as usize {
+            for c in 0..4 {
+                let (a, b) = (data[y * stride + left * 4 + c], data[y * stride + right * 4 + c]);
+                assert!(a.abs_diff(b) <= 2, "row {y}: {a} vs {b}");
+            }
+        }
     }
 }

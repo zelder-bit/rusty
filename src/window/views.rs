@@ -212,6 +212,11 @@ fn tile_widget(li: &gtk::ListItem, weak: &Weak<Win>) -> (gtk::Widget, Parts) {
     ov.set_child(Some(&base));
     let pic = gtk::Picture::builder().can_shrink(true).visible(false).content_fit(gtk::ContentFit::Cover).build();
     ov.add_overlay(&pic);
+    // A sheet over the tile's colour or thumbnail and under its icon and
+    // labels. Empty unless a mode paints it (Bubble Wrap wraps the selection).
+    let wrap = gtk::Box::builder().can_target(false).build();
+    wrap.add_css_class("tile-wrap");
+    ov.add_overlay(&wrap);
     let icon = gtk::Image::builder()
         .pixel_size(46)
         .halign(gtk::Align::Center)
