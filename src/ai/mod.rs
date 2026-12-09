@@ -16,11 +16,14 @@
 
 pub mod cli;
 pub mod context;
+pub mod embed;
 pub mod plan;
 pub mod search;
+pub mod words;
 
 use crate::settings::AiSettings;
 use serde_json::Value;
+use std::sync::atomic::AtomicBool;
 
 /// Something that can answer a prompt with JSON matching a schema.
 /// Implementations block, so call them from `gio::spawn_blocking`.
@@ -30,7 +33,8 @@ pub trait Provider: Send {
     /// Ask once. `schema` is a JSON Schema the reply must match; providers
     /// that can't enforce it put it in the prompt, and Rusty checks the
     /// reply either way.
-    fn ask(&self, prompt: &str, schema: &Value) -> Result<Value, String>;
+    /// Setting `stop` ends a running request early (with an error).
+    fn ask(&self, prompt: &str, schema: &Value, stop: &AtomicBool) -> Result<Value, String>;
 }
 
 /// The kinds of provider the settings can name, as `"<kind>:<id>"`.
@@ -86,8 +90,8 @@ pub fn provider_from(settings: &AiSettings) -> Result<Box<dyn Provider>, String>
 }
 
 /// Ask and turn the reply into `T`, with a readable error if it doesn't fit.
-pub fn ask_typed<T: serde::de::DeserializeOwned>(p: &dyn Provider, prompt: &str, schema: &Value) -> Result<T, String> {
-    let v = p.ask(prompt, schema)?;
+pub fn ask_typed<T: serde::de::DeserializeOwned>(p: &dyn Provider, prompt: &str, schema: &Value, stop: &AtomicBool) -> Result<T, String> {
+    let v = p.ask(prompt, schema, stop)?;
     serde_json::from_value(v).map_err(|e| format!("{} replied in an unexpected shape ({e}). Try again.", p.label()))
 }
 

@@ -99,7 +99,10 @@ pub struct Win {
     empty: gtk::Label,
     ctx_popover: gtk::PopoverMenu,
     banner_revealer: gtk::Revealer,
+    banner_box: gtk::Box,
     banner: gtk::Label,
+    /// "Stop" in the banner; `ai.rs` wires it to the running search.
+    banner_stop: gtk::Button,
     status: gtk::Label,
     free: gtk::Label,
     pane: gtk::Box,

@@ -10,9 +10,9 @@ impl Win {
     pub fn show_banner(&self, text: &str, error: bool) {
         self.banner.set_text(text);
         if error {
-            self.banner.add_css_class("error");
+            self.banner_box.add_css_class("error");
         } else {
-            self.banner.remove_css_class("error");
+            self.banner_box.remove_css_class("error");
         }
         self.banner_revealer.set_reveal_child(true);
         // Only the newest banner's timer may hide it.
@@ -33,7 +33,7 @@ impl Win {
     /// A banner that stays until the next one (or until it's hidden).
     pub fn show_sticky_banner(&self, text: &str) {
         self.banner.set_text(text);
-        self.banner.remove_css_class("error");
+        self.banner_box.remove_css_class("error");
         self.banner_revealer.set_reveal_child(true);
         self.banner_gen.set(self.banner_gen.get() + 1); // cancels older timers
     }

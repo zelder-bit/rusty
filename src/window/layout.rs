@@ -20,7 +20,9 @@ struct HeaderButtons {
 /// The banner and status bar labels, built by `status_area`.
 struct StatusArea {
     banner_revealer: gtk::Revealer,
+    banner_box: gtk::Box,
     banner: gtk::Label,
+    banner_stop: gtk::Button,
     status: gtk::Label,
     free: gtk::Label,
 }
@@ -124,7 +126,9 @@ impl Win {
             empty: fv.empty,
             ctx_popover: fv.ctx_popover,
             banner_revealer: sa.banner_revealer,
+            banner_box: sa.banner_box,
             banner: sa.banner,
+            banner_stop: sa.banner_stop,
             status: sa.status,
             free: sa.free,
             pane,
@@ -272,9 +276,14 @@ fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
 /// The banner and the status bar, added to the bottom of `main`.
 fn status_area(main: &gtk::Box) -> StatusArea {
     let banner_revealer = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideUp).build();
-    let banner = gtk::Label::builder().xalign(0.0).wrap(true).build();
-    banner.add_css_class("banner");
-    banner_revealer.set_child(Some(&banner));
+    let banner_box = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    banner_box.add_css_class("banner");
+    let banner = gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build();
+    // Shown while a long job that can be stopped runs.
+    let banner_stop = gtk::Button::builder().label("Stop").valign(gtk::Align::Center).visible(false).build();
+    banner_box.append(&banner);
+    banner_box.append(&banner_stop);
+    banner_revealer.set_child(Some(&banner_box));
     main.append(&banner_revealer);
 
     let sb = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -285,5 +294,5 @@ fn status_area(main: &gtk::Box) -> StatusArea {
     sb.append(&free);
     main.append(&sb);
 
-    StatusArea { banner_revealer, banner, status, free }
+    StatusArea { banner_revealer, banner_box, banner, banner_stop, status, free }
 }

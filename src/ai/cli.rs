@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// Longest Rusty waits for one answer.
@@ -117,10 +117,10 @@ impl Provider for CliProvider {
         }
     }
 
-    fn ask(&self, prompt: &str, schema: &Value) -> Result<Value, String> {
+    fn ask(&self, prompt: &str, schema: &Value, stop: &AtomicBool) -> Result<Value, String> {
         let dir = WorkDir::new()?;
         let call = self.command(&dir.path, prompt, &schema.to_string())?;
-        let run = run_with_input(call.cmd, &call.stdin, TIMEOUT).map_err(|e| self.explain(&e))?;
+        let run = run_with_input(call.cmd, &call.stdin, TIMEOUT, Some(stop)).map_err(|e| if stop.load(Ordering::Relaxed) { e } else { self.explain(&e) })?;
         match self.read_reply(&run, call.out_file) {
             Ok(v) => Ok(v),
             Err(e) => {
@@ -157,9 +157,23 @@ impl CliProvider {
                 prompt.to_string()
             }
             Cli::OpenCode => {
-                // --pure: no external plugins. Deny every tool: we only want text.
-                cmd.args(["run", "--format", "json", "--pure"])
-                    .env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#);
+                // Flags differ between OpenCode 1.x and 2.x, so only pass the
+                // ones this install's `opencode run --help` lists.
+                let flags = run_flags(&self.program);
+                cmd.args(["run", "--format", "json"]);
+                if flags.contains("--pure") {
+                    cmd.arg("--pure"); // 1.x: no external plugins
+                }
+                if flags.contains("--standalone") {
+                    // 2.x: a private server for this call, so it never borrows a
+                    // background server's folder, tools or settings.
+                    cmd.arg("--standalone");
+                }
+                if flags.contains("--archived") {
+                    cmd.arg("--archived"); // 2.x: keep Rusty's calls out of your session list
+                }
+                // Deny every tool: we only want text.
+                cmd.env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#);
                 with_schema()
             }
             Cli::Codex => {
@@ -268,6 +282,41 @@ fn tail(stderr: &str, stdout: &str) -> String {
     if s.chars().count() > 300 { s.chars().take(300).collect::<String>() + "…" } else { s }
 }
 
+/// The `--flags` that `<program> run --help` lists, cached per program
+/// (keyed by path and modification time, so an upgrade is noticed).
+fn run_flags(program: &Path) -> std::collections::HashSet<String> {
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Mutex, OnceLock};
+    type Cache = Mutex<HashMap<(PathBuf, Option<std::time::SystemTime>), HashSet<String>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let key = (program.to_path_buf(), program.metadata().and_then(|m| m.modified()).ok());
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(f) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return f;
+    }
+    let flags = WorkDir::new()
+        .ok()
+        .and_then(|dir| {
+            let mut cmd = Command::new(program);
+            cmd.args(["run", "--help"]).current_dir(&dir.path).env("NO_COLOR", "1");
+            run_with_input(cmd, "", Duration::from_secs(20), None).ok()
+        })
+        .map(|r| parse_flags(&format!("{}\n{}", r.stdout, r.stderr)))
+        .unwrap_or_default();
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, flags.clone());
+    }
+    flags
+}
+
+/// Every `--long-flag` named in a help text.
+fn parse_flags(help: &str) -> std::collections::HashSet<String> {
+    help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|w| w.starts_with("--") && w.len() > 2)
+        .map(String::from)
+        .collect()
+}
+
 /// Models OpenCode knows about (`opencode models`), for the settings list.
 /// Other CLIs return their presets.
 pub fn list_models(cli: Cli) -> Vec<String> {
@@ -278,7 +327,7 @@ pub fn list_models(cli: Cli) -> Vec<String> {
     let (Some(program), Ok(dir)) = (cli.find(), WorkDir::new()) else { return presets() };
     let mut cmd = Command::new(program);
     cmd.arg("models").current_dir(&dir.path).env("NO_COLOR", "1");
-    match run_with_input(cmd, "", Duration::from_secs(30)) {
+    match run_with_input(cmd, "", Duration::from_secs(30), None) {
         Ok(r) => r
             .stdout
             .lines()
@@ -296,7 +345,7 @@ pub fn version(cli: Cli) -> Option<String> {
     let dir = WorkDir::new().ok()?;
     let mut cmd = Command::new(program);
     cmd.arg("--version").current_dir(&dir.path);
-    let r = run_with_input(cmd, "", Duration::from_secs(15)).ok()?;
+    let r = run_with_input(cmd, "", Duration::from_secs(15), None).ok()?;
     r.stdout.lines().map(str::trim).find(|l| !l.is_empty()).map(String::from)
 }
 
@@ -307,7 +356,8 @@ struct Run {
 }
 
 /// Run `cmd` with `input` on stdin, killing it after `timeout`.
-fn run_with_input(mut cmd: Command, input: &str, timeout: Duration) -> Result<Run, String> {
+/// Run `cmd` with `input` on stdin; give up after `timeout`, or when `stop` is set.
+fn run_with_input(mut cmd: Command, input: &str, timeout: Duration, stop: Option<&AtomicBool>) -> Result<Run, String> {
     use std::os::unix::process::CommandExt;
     // Its own process group, so a timeout also stops anything it started
     // (which could otherwise hold the output pipes open forever).
@@ -341,11 +391,14 @@ fn run_with_input(mut cmd: Command, input: &str, timeout: Duration) -> Result<Ru
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() > timeout => {
+            Ok(None) if start.elapsed() > timeout || stop.is_some_and(|s| s.load(Ordering::Relaxed)) => {
                 let _ = Command::new("kill").arg("-KILL").arg(format!("-{}", child.id())).status();
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("no answer after {} seconds", timeout.as_secs()));
+                if start.elapsed() > timeout {
+                    return Err(format!("no answer after {} seconds", timeout.as_secs()));
+                }
+                return Err("Stopped.".into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
@@ -426,6 +479,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_flags_from_help() {
+        // OpenCode 1.19
+        let help = "Options:\n      --pure         run without external plugins   [boolean]\n  -m, --model  model (provider/model)\n      --format       format: default or json";
+        let f = parse_flags(help);
+        assert!(f.contains("--pure") && f.contains("--model") && f.contains("--format"));
+        assert!(!f.contains("--standalone"));
+        // OpenCode 2.4.2 (trimmed): --standalone is a global flag, --pure is gone.
+        let help = "FLAGS\n  --model, -m string        Model to use in the format provider/model#variant\n  --format choice           Output format (choices: default, json)\n  --archived                Create the session archived\n\nGLOBAL FLAGS\n  --log-level <all|trace>    Sets the minimum log level\n  --standalone                                                        Run with a private server instead of the background service";
+        let f = parse_flags(help);
+        assert!(f.contains("--standalone") && f.contains("--archived") && f.contains("--format"));
+        assert!(!f.contains("--pure"));
+    }
+
+    #[test]
     fn parses_gemini() {
         let ok = "Loaded cached credentials.\n{\"response\":\"{\\\"answer\\\":\\\"hi\\\"}\",\"stats\":{}}";
         assert_eq!(parse_gemini(ok).unwrap()["answer"], "hi");
@@ -437,14 +504,14 @@ mod tests {
     fn runs_with_stdin_and_timeout() {
         let mut cmd = Command::new("cat");
         cmd.current_dir("/");
-        let r = run_with_input(cmd, "hello", Duration::from_secs(5)).unwrap();
+        let r = run_with_input(cmd, "hello", Duration::from_secs(5), None).unwrap();
         assert!(r.success);
         assert_eq!(r.stdout, "hello");
         // A child that leaves a grandchild holding the pipes still times out promptly.
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "sleep 30 & sleep 30"]);
         let t = Instant::now();
-        assert!(run_with_input(cmd, "", Duration::from_millis(200)).is_err());
+        assert!(run_with_input(cmd, "", Duration::from_millis(200), None).is_err());
         assert!(t.elapsed() < Duration::from_secs(5));
     }
 }

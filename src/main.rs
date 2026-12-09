@@ -10,6 +10,7 @@ mod dialog;
 mod fileops;
 mod integration;
 mod markdown;
+mod net;
 mod settings;
 mod style;
 mod updates;

@@ -151,11 +151,25 @@ pub struct AiSettings {
     pub provider: String,
     /// Provider id -> model ("" or missing: the provider's default).
     pub models: std::collections::BTreeMap<String, String>,
+    pub search: SearchMode,
+}
+
+/// Which search "Search with AI" uses.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchMode {
+    /// The built-in model once it's downloaded, the AI tool until then.
+    #[default]
+    Auto,
+    /// The built-in, offline model.
+    Builtin,
+    /// The AI tool (CLI) picked above.
+    Ai,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        Self { provider: "auto".into(), models: Default::default() }
+        Self { provider: "auto".into(), models: Default::default(), search: SearchMode::Auto }
     }
 }
 
@@ -219,6 +233,7 @@ mod tests {
         assert_eq!(s.ai.provider, "auto");
         let s: Settings = serde_json::from_str(r##"{"ai":{"provider":"cli:opencode","models":{"cli:opencode":"deepseek/deepseek-chat"}}}"##).unwrap();
         assert_eq!(s.ai.models["cli:opencode"], "deepseek/deepseek-chat");
+        assert_eq!(s.ai.search, SearchMode::Auto);
         let s: Settings = serde_json::from_str(r##"{"accent":"#C62845"}"##).unwrap();
         assert_eq!(s.accent, Accent::Hex("#c62845".into()));
         let s: Settings = serde_json::from_str(r##"{"accent":"red; } * { color: x"}"##).unwrap();
