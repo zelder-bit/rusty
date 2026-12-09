@@ -13,6 +13,13 @@ window.rusty * { border-radius: 0; }
 viewport, stack, scrolledwindow, listview, gridview, columnview, list, row { background: none; }
 label, image { color: inherit; }
 
+/* Size every line of text from the font's own ascent and descent. A theme or
+   user stylesheet that pins line-height (e.g. "line-height: 20px") makes a
+   label shorter than its glyphs, so tall fonts such as Hurmit Nerd Font
+   spill out of the heading and get cut off in the path bar. */
+window.rusty label, window.rusty text, window.rusty-dialog label,
+window.rusty-dialog text, popover label { line-height: normal; }
+
 /* ---------- header bar ---------- */
 window.rusty headerbar {
   background: @@bg@@;
