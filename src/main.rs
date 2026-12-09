@@ -122,12 +122,8 @@ fn update_from_terminal() -> glib::ExitCode {
     }
 }
 
-fn main() -> glib::ExitCode {
-    let app = gtk::Application::builder()
-        .application_id(integration::APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
-        .build();
-
+/// The command-line options, shown by `rusty --help`.
+fn add_options(app: &gtk::Application) {
     app.add_main_option("version", glib::Char::from(b'v'), glib::OptionFlags::NONE, glib::OptionArg::None, "Print the version and exit", None);
     app.add_main_option(
         "set-default",
@@ -161,41 +157,53 @@ fn main() -> glib::ExitCode {
         "Keep running in the background, ready to open folders (started at login)",
         None,
     );
+}
+
+/// Options that do their job and exit, or `--daemon`; anything else starts the app.
+fn handle_options(app: &gtk::Application, opts: &glib::VariantDict) -> std::ops::ControlFlow<glib::ExitCode> {
+    if opts.contains("daemon") {
+        DAEMON.set(true);
+        SKIP_ACTIVATE.set(true);
+        if app.register(gio::Cancellable::NONE).is_err() || app.is_remote() {
+            // Rusty is already running; nothing to do.
+            return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+        }
+        std::mem::forget(app.hold());
+        return std::ops::ControlFlow::Continue(());
+    }
+    if opts.contains("version") {
+        println!("rusty {}", env!("CARGO_PKG_VERSION"));
+        return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
+    }
+    if opts.contains("update") {
+        return std::ops::ControlFlow::Break(update_from_terminal());
+    }
+    let problems = if opts.contains("set-default") {
+        integration::make_default()
+    } else if opts.contains("unset-default") {
+        integration::unset_default()
+    } else {
+        return std::ops::ControlFlow::Continue(()); // start the app
+    };
+    for p in &problems {
+        eprintln!("rusty: {p}");
+    }
+    std::ops::ControlFlow::Break(if problems.is_empty() { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE })
+}
+
+fn main() -> glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id(integration::APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+
+    add_options(&app);
     // D-Bus activation (`--gapplication-service`, for org.freedesktop.FileManager1):
     // give the method call time to arrive before an idle service exits.
     if std::env::args().any(|a| a == "--gapplication-service") {
         app.set_inactivity_timeout(10_000);
     }
-    app.connect_handle_local_options(|app, opts| {
-        if opts.contains("daemon") {
-            DAEMON.set(true);
-            SKIP_ACTIVATE.set(true);
-            if app.register(gio::Cancellable::NONE).is_err() || app.is_remote() {
-                // Rusty is already running; nothing to do.
-                return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
-            }
-            std::mem::forget(app.hold());
-            return std::ops::ControlFlow::Continue(());
-        }
-        if opts.contains("version") {
-            println!("rusty {}", env!("CARGO_PKG_VERSION"));
-            return std::ops::ControlFlow::Break(glib::ExitCode::SUCCESS);
-        }
-        if opts.contains("update") {
-            return std::ops::ControlFlow::Break(update_from_terminal());
-        }
-        let problems = if opts.contains("set-default") {
-            integration::make_default()
-        } else if opts.contains("unset-default") {
-            integration::unset_default()
-        } else {
-            return std::ops::ControlFlow::Continue(()); // start the app
-        };
-        for p in &problems {
-            eprintln!("rusty: {p}");
-        }
-        std::ops::ControlFlow::Break(if problems.is_empty() { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE })
-    });
+    app.connect_handle_local_options(handle_options);
 
     app.connect_startup(|app| {
         let sh = shared();
