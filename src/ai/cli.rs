@@ -157,9 +157,23 @@ impl CliProvider {
                 prompt.to_string()
             }
             Cli::OpenCode => {
-                // --pure: no external plugins. Deny every tool: we only want text.
-                cmd.args(["run", "--format", "json", "--pure"])
-                    .env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#);
+                // Flags differ between OpenCode 1.x and 2.x, so only pass the
+                // ones this install's `opencode run --help` lists.
+                let flags = run_flags(&self.program);
+                cmd.args(["run", "--format", "json"]);
+                if flags.contains("--pure") {
+                    cmd.arg("--pure"); // 1.x: no external plugins
+                }
+                if flags.contains("--standalone") {
+                    // 2.x: a private server for this call, so it never borrows a
+                    // background server's folder, tools or settings.
+                    cmd.arg("--standalone");
+                }
+                if flags.contains("--archived") {
+                    cmd.arg("--archived"); // 2.x: keep Rusty's calls out of your session list
+                }
+                // Deny every tool: we only want text.
+                cmd.env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#);
                 with_schema()
             }
             Cli::Codex => {
@@ -266,6 +280,41 @@ fn tail(stderr: &str, stdout: &str) -> String {
     let start = lines.len().saturating_sub(3);
     let s = lines[start..].join(" ");
     if s.chars().count() > 300 { s.chars().take(300).collect::<String>() + "…" } else { s }
+}
+
+/// The `--flags` that `<program> run --help` lists, cached per program
+/// (keyed by path and modification time, so an upgrade is noticed).
+fn run_flags(program: &Path) -> std::collections::HashSet<String> {
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Mutex, OnceLock};
+    type Cache = Mutex<HashMap<(PathBuf, Option<std::time::SystemTime>), HashSet<String>>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let key = (program.to_path_buf(), program.metadata().and_then(|m| m.modified()).ok());
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(f) = cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
+        return f;
+    }
+    let flags = WorkDir::new()
+        .ok()
+        .and_then(|dir| {
+            let mut cmd = Command::new(program);
+            cmd.args(["run", "--help"]).current_dir(&dir.path).env("NO_COLOR", "1");
+            run_with_input(cmd, "", Duration::from_secs(20)).ok()
+        })
+        .map(|r| parse_flags(&format!("{}\n{}", r.stdout, r.stderr)))
+        .unwrap_or_default();
+    if let Ok(mut c) = cache.lock() {
+        c.insert(key, flags.clone());
+    }
+    flags
+}
+
+/// Every `--long-flag` named in a help text.
+fn parse_flags(help: &str) -> std::collections::HashSet<String> {
+    help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|w| w.starts_with("--") && w.len() > 2)
+        .map(String::from)
+        .collect()
 }
 
 /// Models OpenCode knows about (`opencode models`), for the settings list.
@@ -423,6 +472,20 @@ mod tests {
         assert_eq!(parse_opencode(one).unwrap()["answer"], "hi");
         let err = r#"{"type":"error","error":{"name":"APIError","data":{"message":"invalid key"}}}"#;
         assert_eq!(parse_opencode(err).unwrap_err(), "invalid key");
+    }
+
+    #[test]
+    fn reads_flags_from_help() {
+        // OpenCode 1.19
+        let help = "Options:\n      --pure         run without external plugins   [boolean]\n  -m, --model  model (provider/model)\n      --format       format: default or json";
+        let f = parse_flags(help);
+        assert!(f.contains("--pure") && f.contains("--model") && f.contains("--format"));
+        assert!(!f.contains("--standalone"));
+        // OpenCode 2.4.2 (trimmed): --standalone is a global flag, --pure is gone.
+        let help = "FLAGS\n  --model, -m string        Model to use in the format provider/model#variant\n  --format choice           Output format (choices: default, json)\n  --archived                Create the session archived\n\nGLOBAL FLAGS\n  --log-level <all|trace>    Sets the minimum log level\n  --standalone                                                        Run with a private server instead of the background service";
+        let f = parse_flags(help);
+        assert!(f.contains("--standalone") && f.contains("--archived") && f.contains("--format"));
+        assert!(!f.contains("--pure"));
     }
 
     #[test]

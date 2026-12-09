@@ -282,6 +282,20 @@ fn update_ai(change: impl FnOnce(&mut AiSettings)) {
     sh.settings.borrow().save();
 }
 
+/// "opencode v2.4.2" -> "2.4.2", "2.1.340 (Claude Code)" -> "2.1.340".
 fn short_version(v: &str) -> &str {
-    v.split_whitespace().find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit())).unwrap_or(v)
+    v.split_whitespace()
+        .map(|w| w.strip_prefix(['v', 'V']).unwrap_or(w))
+        .find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .unwrap_or(v)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn short_versions() {
+        assert_eq!(super::short_version("opencode v2.4.2"), "2.4.2");
+        assert_eq!(super::short_version("2.1.340 (Claude Code)"), "2.1.340");
+        assert_eq!(super::short_version("codex-cli 0.157.1"), "0.157.1");
+    }
 }
