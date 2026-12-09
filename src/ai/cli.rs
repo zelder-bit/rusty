@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// Longest Rusty waits for one answer.
@@ -117,10 +117,10 @@ impl Provider for CliProvider {
         }
     }
 
-    fn ask(&self, prompt: &str, schema: &Value) -> Result<Value, String> {
+    fn ask(&self, prompt: &str, schema: &Value, stop: &AtomicBool) -> Result<Value, String> {
         let dir = WorkDir::new()?;
         let call = self.command(&dir.path, prompt, &schema.to_string())?;
-        let run = run_with_input(call.cmd, &call.stdin, TIMEOUT).map_err(|e| self.explain(&e))?;
+        let run = run_with_input(call.cmd, &call.stdin, TIMEOUT, Some(stop)).map_err(|e| if stop.load(Ordering::Relaxed) { e } else { self.explain(&e) })?;
         match self.read_reply(&run, call.out_file) {
             Ok(v) => Ok(v),
             Err(e) => {
@@ -299,7 +299,7 @@ fn run_flags(program: &Path) -> std::collections::HashSet<String> {
         .and_then(|dir| {
             let mut cmd = Command::new(program);
             cmd.args(["run", "--help"]).current_dir(&dir.path).env("NO_COLOR", "1");
-            run_with_input(cmd, "", Duration::from_secs(20)).ok()
+            run_with_input(cmd, "", Duration::from_secs(20), None).ok()
         })
         .map(|r| parse_flags(&format!("{}\n{}", r.stdout, r.stderr)))
         .unwrap_or_default();
@@ -327,7 +327,7 @@ pub fn list_models(cli: Cli) -> Vec<String> {
     let (Some(program), Ok(dir)) = (cli.find(), WorkDir::new()) else { return presets() };
     let mut cmd = Command::new(program);
     cmd.arg("models").current_dir(&dir.path).env("NO_COLOR", "1");
-    match run_with_input(cmd, "", Duration::from_secs(30)) {
+    match run_with_input(cmd, "", Duration::from_secs(30), None) {
         Ok(r) => r
             .stdout
             .lines()
@@ -345,7 +345,7 @@ pub fn version(cli: Cli) -> Option<String> {
     let dir = WorkDir::new().ok()?;
     let mut cmd = Command::new(program);
     cmd.arg("--version").current_dir(&dir.path);
-    let r = run_with_input(cmd, "", Duration::from_secs(15)).ok()?;
+    let r = run_with_input(cmd, "", Duration::from_secs(15), None).ok()?;
     r.stdout.lines().map(str::trim).find(|l| !l.is_empty()).map(String::from)
 }
 
@@ -356,7 +356,8 @@ struct Run {
 }
 
 /// Run `cmd` with `input` on stdin, killing it after `timeout`.
-fn run_with_input(mut cmd: Command, input: &str, timeout: Duration) -> Result<Run, String> {
+/// Run `cmd` with `input` on stdin; give up after `timeout`, or when `stop` is set.
+fn run_with_input(mut cmd: Command, input: &str, timeout: Duration, stop: Option<&AtomicBool>) -> Result<Run, String> {
     use std::os::unix::process::CommandExt;
     // Its own process group, so a timeout also stops anything it started
     // (which could otherwise hold the output pipes open forever).
@@ -390,11 +391,14 @@ fn run_with_input(mut cmd: Command, input: &str, timeout: Duration) -> Result<Ru
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() > timeout => {
+            Ok(None) if start.elapsed() > timeout || stop.is_some_and(|s| s.load(Ordering::Relaxed)) => {
                 let _ = Command::new("kill").arg("-KILL").arg(format!("-{}", child.id())).status();
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("no answer after {} seconds", timeout.as_secs()));
+                if start.elapsed() > timeout {
+                    return Err(format!("no answer after {} seconds", timeout.as_secs()));
+                }
+                return Err("Stopped.".into());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
@@ -500,14 +504,14 @@ mod tests {
     fn runs_with_stdin_and_timeout() {
         let mut cmd = Command::new("cat");
         cmd.current_dir("/");
-        let r = run_with_input(cmd, "hello", Duration::from_secs(5)).unwrap();
+        let r = run_with_input(cmd, "hello", Duration::from_secs(5), None).unwrap();
         assert!(r.success);
         assert_eq!(r.stdout, "hello");
         // A child that leaves a grandchild holding the pipes still times out promptly.
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "sleep 30 & sleep 30"]);
         let t = Instant::now();
-        assert!(run_with_input(cmd, "", Duration::from_millis(200)).is_err());
+        assert!(run_with_input(cmd, "", Duration::from_millis(200), None).is_err());
         assert!(t.elapsed() < Duration::from_secs(5));
     }
 }

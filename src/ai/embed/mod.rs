@@ -101,7 +101,8 @@ pub fn vectors(query: &str, cands: &[Candidate], progress: &Progress) -> Result<
     drop(model);
     index.mark_seen(cands);
     index.prune();
-    Ok((q, out.into_iter().map(Option::unwrap_or_default).collect()))
+    let vectors = out.into_iter().collect::<Option<Vec<_>>>().ok_or("The search lost track of a file")?;
+    Ok((q, vectors))
 }
 
 #[cfg(test)]

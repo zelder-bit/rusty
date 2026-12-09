@@ -52,9 +52,13 @@ const DATE_PREPS: &[&str] = &["in", "from", "during", "since", "of"];
 
 const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
-/// Months that are also ordinary words, and abbreviations: they only count
+/// Abbreviations people write for months (index into `MONTHS`).
+const MONTH_ABBRS: &[(&str, usize)] =
+    &[("jan", 0), ("feb", 1), ("mar", 2), ("apr", 3), ("jun", 5), ("jul", 6), ("aug", 7), ("sep", 8), ("sept", 8), ("oct", 9), ("nov", 10), ("dec", 11)];
+
+/// Months that are also ordinary words: like abbreviations, they only count
 /// next to a preposition or a year.
-const SHY_MONTHS: &[&str] = &["march", "may", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"];
+const SHY_MONTHS: &[&str] = &["march", "may"];
 
 enum Found {
     Kind(Kind),
@@ -170,9 +174,12 @@ fn recently(c: &Ctx, i: usize) -> Option<(Found, usize)> {
 /// such month that isn't in the future.
 fn month(c: &Ctx, i: usize) -> Option<(Found, usize)> {
     let w = c.at(i);
-    let m = MONTHS.iter().position(|m| *m == w || (w.len() >= 3 && m.starts_with(w)))?;
+    let full = MONTHS.iter().position(|m| *m == w);
+    let abbr = MONTH_ABBRS.iter().find(|(a, _)| *a == w).map(|(_, m)| *m);
+    let m = full.or(abbr)?;
     let year_word = c.at(i + 1).parse::<i32>().ok().filter(|y| (1970..=2200).contains(y));
-    if SHY_MONTHS.contains(&w) && year_word.is_none() && !DATE_PREPS.contains(&c.prev(i)) {
+    let shy = abbr.is_some() || SHY_MONTHS.contains(&w);
+    if shy && year_word.is_none() && !DATE_PREPS.contains(&c.prev(i)) {
         return None;
     }
     let month = m as i32 + 1;
@@ -322,6 +329,8 @@ mod tests {
         assert_eq!(range(&p), (None, None));
         assert_eq!(p.topic, "top 2000");
         assert_eq!(range(&parse("march band sheet music", &now())), (None, None));
+        assert_eq!(range(&parse("receipts from marc jacobs", &now())), (None, None));
+        assert_eq!(range(&parse("receipts from decem", &now())), (None, None));
         let p = parse("rechnung von amazon", &now());
         assert!(p.filter.kinds.is_empty() && p.filter.after.is_none());
         assert_eq!(p.topic, "rechnung von amazon");

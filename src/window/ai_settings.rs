@@ -254,7 +254,7 @@ impl SettingsDialog {
         glib::spawn_future_local(async move {
             let label = p.label();
             let res = gio::spawn_blocking(move || {
-                p.ask("This is a connection test. Reply with {\"ok\": true}.", &cli::ping_schema())
+                p.ask("This is a connection test. Reply with {\"ok\": true}.", &cli::ping_schema(), &std::sync::atomic::AtomicBool::new(false))
             })
             .await
             .unwrap_or_else(|_| Err("failed".into()));

@@ -275,15 +275,14 @@ impl Ranker for EmbeddingRanker {
     }
 }
 
-/// Rank `cands` by their vectors' closeness to `query` (an empty vector:
-/// not read, left out), with a small bonus for a literal word of `topic` in
+/// Rank `cands` by their vectors' closeness to `query` (one vector per
+/// candidate), with a small bonus for a literal word of `topic` in
 /// the name; keep those within `SCORE_SPREAD` of the best.
 fn score(query: &[f32], topic: &str, cands: Vec<Candidate>, vectors: Vec<Vec<f32>>) -> Vec<Hit> {
     let words: Vec<String> = topic.split_whitespace().map(str::to_lowercase).filter(|w| w.chars().count() >= 3).collect();
     let mut hits: Vec<Hit> = cands
         .into_iter()
         .zip(vectors)
-        .filter(|(_, v)| !v.is_empty())
         .map(|(c, v)| {
             let name = c.path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
             let bonus = if words.iter().any(|w| name.contains(w.as_str())) { WORD_BONUS } else { 0.0 };
@@ -334,10 +333,10 @@ mod tests {
             v[1] = (1.0 - x * x).sqrt();
             v
         };
-        let c = vec![cand("far.txt", Kind::Text, 1), cand("near.txt", Kind::Text, 1), cand("invoice-ish.txt", Kind::Text, 1), cand("unread.txt", Kind::Text, 1)];
-        let vecs = vec![unit(0.5), unit(0.95), unit(0.93), vec![]];
+        let c = vec![cand("far.txt", Kind::Text, 1), cand("near.txt", Kind::Text, 1), cand("invoice-ish.txt", Kind::Text, 1)];
+        let vecs = vec![unit(0.5), unit(0.95), unit(0.93)];
         let hits: Vec<String> = score(&unit(1.0), "invoice", c, vecs).into_iter().map(|h| h.candidate.rel).collect();
-        // The literal word lifts "invoice-ish" past "near"; "far" is out of the spread; "unread" has no vector.
+        // The literal word lifts "invoice-ish" past "near"; "far" is out of the spread.
         assert_eq!(hits, vec!["invoice-ish.txt", "near.txt"]);
     }
 

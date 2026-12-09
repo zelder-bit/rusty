@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 thread_local! {
     /// The running AI request or search, if any: one at a time, app-wide.
@@ -144,13 +144,14 @@ impl Win {
         p
     }
 
-    /// Run `work` off the UI thread with a sticky banner saying `doing`, then
-    /// hand its result to `done` (or show its error). One job at a time; the
-    /// banner's Stop button sets the job's `Progress::cancel`, for work that
-    /// checks it.
+    /// Run `work` off the UI thread with a sticky banner saying `doing` and a
+    /// Stop button, then hand its result to `done` (or show its error). One
+    /// job at a time; Stop sets the job's `Progress::cancel`. Once the job
+    /// sets `Progress::total`, `describe(done, total)` replaces the banner.
     fn run_busy<T: Send + 'static>(
         self: &Rc<Self>,
         doing: &str,
+        describe: Option<fn(usize, usize) -> String>,
         work: impl FnOnce(&Progress) -> Result<T, String> + Send + 'static,
         done: impl FnOnce(&Rc<Win>, T) + 'static,
     ) {
@@ -161,16 +162,15 @@ impl Win {
         let progress = Arc::new(Progress::default());
         RUNNING.set(Some(progress.clone()));
         self.show_sticky_banner(doing);
-        // Long jobs say how far along they are, and can be stopped.
+        self.banner_stop.set_visible(true);
+        // Long jobs say how far along they are.
         let w = self.weak();
         let p = progress.clone();
-        let doing_text = doing.to_string();
         let ticker = glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
             let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
             let (done, total) = (p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed));
-            if total > 50 && !p.cancelled() {
-                s.show_sticky_banner(&format!("{doing_text} Reading file names: {done} of {total}. Only the first search of a folder does this."));
-                s.banner_stop.set_visible(true);
+            if let Some(describe) = describe.filter(|_| total > 0 && !p.cancelled()) {
+                s.show_sticky_banner(&describe(done, total));
             }
             glib::ControlFlow::Continue
         });
@@ -200,16 +200,17 @@ impl Win {
         ai::provider_from(&settings).map_err(|e| self.show_banner(&e, true)).ok()
     }
 
-    /// `run_busy` with the AI tool: `work` gets the provider.
+    /// `run_busy` with the AI tool: `work` gets the provider, and the flag
+    /// that Stop sets (for `Provider::ask`).
     fn ai_run<T: Send + 'static>(
         self: &Rc<Self>,
         doing: &str,
-        work: impl FnOnce(&dyn Provider) -> Result<T, String> + Send + 'static,
+        work: impl FnOnce(&dyn Provider, &AtomicBool) -> Result<T, String> + Send + 'static,
         done: impl FnOnce(&Rc<Win>, T) + 'static,
     ) {
         let Some(provider) = self.provider() else { return };
         let doing = format!("{doing} with {}… this can take a little while", provider.label());
-        self.run_busy(&doing, move |_| work(&*provider), done);
+        self.run_busy(&doing, None, move |p| work(&*provider, &p.cancel), done);
     }
 
     // ------------------------------------------------------------ ask about a folder
@@ -224,7 +225,7 @@ impl Win {
                 let fname = name.clone();
                 self.ai_run(
                     &format!("Reading “{name}”"),
-                    move |p| {
+                    move |p, stop| {
                         let (entries, total) = context::read_folder(&dir, show_hidden)?;
                         let prompt = plan::question_prompt(
                             q,
@@ -232,7 +233,7 @@ impl Win {
                             &context::listing(&entries, total),
                             &context::snippets(&dir, &entries),
                         );
-                        ai::ask_typed::<plan::Answer>(p, &prompt, &plan::answer_schema())
+                        ai::ask_typed::<plan::Answer>(p, &prompt, &plan::answer_schema(), stop)
                     },
                     move |s, a| s.show_answer(&format!("{} of “{name}”", q.title()), &a.answer),
                 );
@@ -267,10 +268,10 @@ impl Win {
         let dir2 = dir.clone();
         self.ai_run(
             &format!("Planning how to tidy “{name}”"),
-            move |p| {
+            move |p, stop| {
                 let (entries, total) = context::read_folder(&dir2, show_hidden)?;
                 let prompt = plan::tidy_prompt(&fname, &context::listing(&entries, total), &context::snippets(&dir2, &entries), &wish);
-                let reply = ai::ask_typed::<plan::TidyReply>(p, &prompt, &plan::tidy_schema())?;
+                let reply = ai::ask_typed::<plan::TidyReply>(p, &prompt, &plan::tidy_schema(), stop)?;
                 let summary = reply.summary.clone();
                 Ok((summary, plan::check_moves(reply, &entries)))
             },
@@ -358,12 +359,12 @@ impl Win {
         let dir2 = dir.clone();
         self.ai_run(
             &format!("Finding names for {}", plural(n, "item")),
-            move |p| {
+            move |p, stop| {
                 let existing = existing_names(&dir2);
                 let entries: Vec<context::Entry> =
                     names.iter().take(context::MAX_ENTRIES).filter_map(|n| context::Entry::read(&dir2.join(n))).collect();
                 let prompt = plan::rename_prompt(&folder, &context::listing(&entries, names.len()), &context::snippets(&dir2, &entries), &wish);
-                let reply = ai::ask_typed::<plan::RenameReply>(p, &prompt, &plan::rename_schema())?;
+                let reply = ai::ask_typed::<plan::RenameReply>(p, &prompt, &plan::rename_schema(), stop)?;
                 let files: std::collections::HashSet<String> = entries.iter().filter(|e| !e.is_dir).map(|e| e.name.clone()).collect();
                 Ok((plan::check_renames(reply, &names, &existing, &files), names, existing))
             },
@@ -467,15 +468,15 @@ impl Win {
             }
             let ranker = search::EmbeddingRanker { filter: parsed.filter, topic: parsed.topic };
             let explanation = parsed.explanation;
-            self.search("Searching…", request, dir, move || Ok((Box::new(ranker) as Box<dyn search::Ranker>, explanation)));
+            self.search("Searching…", request, dir, move |_| Ok((Box::new(ranker) as Box<dyn search::Ranker>, explanation)));
         } else {
             let Some(provider) = self.provider() else { return };
             let name = fileops::base(&folder);
             let req = request.clone();
             let doing = format!("Searching with {}… this can take a little while", provider.label());
-            self.search(&doing, request, dir, move || {
+            self.search(&doing, request, dir, move |progress| {
                 let prompt = search::query_prompt(&req, &name, &context::today());
-                let query = ai::ask_typed::<search::Query>(&*provider, &prompt, &search::query_schema())?;
+                let query = ai::ask_typed::<search::Query>(&*provider, &prompt, &search::query_schema(), &progress.cancel)?;
                 Ok((Box::new(search::FilterRanker::new(&query)) as Box<dyn search::Ranker>, query.explanation))
             });
         }
@@ -488,14 +489,15 @@ impl Win {
         doing: &str,
         request: String,
         dir: PathBuf,
-        plan: impl FnOnce() -> Result<(Box<dyn search::Ranker>, String), String> + Send + 'static,
+        plan: impl FnOnce(&Progress) -> Result<(Box<dyn search::Ranker>, String), String> + Send + 'static,
     ) {
         let show_hidden = shared().settings.borrow().show_hidden;
         let root = dir.clone();
         self.run_busy(
             doing,
+            Some(|done, total| format!("Reading file names for the search: {done} of {total}. Only the first search of a folder does this.")),
             move |progress| {
-                let (ranker, explanation) = plan()?;
+                let (ranker, explanation) = plan(progress)?;
                 let (candidates, partial) = search::walk(&root, show_hidden);
                 Ok((explanation, ranker.rank(candidates, progress)?, partial))
             },
@@ -568,7 +570,6 @@ impl Win {
     }
 }
 
-/// Every name in `dir` (for clash checks).
 /// Whether searches use the offline model rather than the AI tool.
 fn builtin_search() -> bool {
     match shared().settings.borrow().ai.search {
@@ -578,6 +579,7 @@ fn builtin_search() -> bool {
     }
 }
 
+/// Every name in `dir` (for clash checks).
 fn existing_names(dir: &Path) -> Vec<String> {
     std::fs::read_dir(dir)
         .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
