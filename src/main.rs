@@ -1,6 +1,7 @@
 //! Rusty — a flat, tile-based file manager for XFCE.
 
 mod aero;
+mod ai;
 mod archive;
 mod blocks;
 mod chats;

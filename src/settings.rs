@@ -137,6 +137,26 @@ pub struct Settings {
     pub auto_update_check: bool,
     /// When that check last ran (Unix seconds).
     pub last_update_check: i64,
+    /// AI actions: which provider and model to use.
+    pub ai: AiSettings,
+}
+
+/// AI settings. Provider ids are `"auto"` or `"<kind>:<name>"` (e.g.
+/// `"cli:opencode"`; an HTTP backend would add `"api:..."` ids), and models
+/// are remembered per provider so switching back keeps the old choice.
+/// API keys never go here: they belong in the desktop keyring.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct AiSettings {
+    pub provider: String,
+    /// Provider id -> model ("" or missing: the provider's default).
+    pub models: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self { provider: "auto".into(), models: Default::default() }
+    }
 }
 
 impl Default for Settings {
@@ -152,6 +172,7 @@ impl Default for Settings {
             system_titlebar: true,
             auto_update_check: true,
             last_update_check: 0,
+            ai: AiSettings::default(),
         }
     }
 }
@@ -195,6 +216,9 @@ mod tests {
         assert_eq!(s.view, View::List);
         assert!(s.system_titlebar);
         assert!(s.auto_update_check);
+        assert_eq!(s.ai.provider, "auto");
+        let s: Settings = serde_json::from_str(r##"{"ai":{"provider":"cli:opencode","models":{"cli:opencode":"deepseek/deepseek-chat"}}}"##).unwrap();
+        assert_eq!(s.ai.models["cli:opencode"], "deepseek/deepseek-chat");
         let s: Settings = serde_json::from_str(r##"{"accent":"#C62845"}"##).unwrap();
         assert_eq!(s.accent, Accent::Hex("#c62845".into()));
         let s: Settings = serde_json::from_str(r##"{"accent":"red; } * { color: x"}"##).unwrap();

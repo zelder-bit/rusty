@@ -249,6 +249,15 @@ window.rusty-dialog button {
 }
 window.rusty-dialog button.suggested { background: @rusty_accent; border-color: @rusty_accent; color: white; }
 window.rusty-dialog button.destructive { background: #c62845; border-color: #c62845; color: white; }
+window.rusty-dialog.ai-dialog list.ai-results { background: transparent; color: @@fg@@; }
+window.rusty-dialog.ai-dialog list.ai-results > row { padding: 6px 6px; border-radius: 0; }
+window.rusty-dialog.ai-dialog list.ai-results > row:hover,
+window.rusty-dialog.ai-dialog list.ai-results > row:selected { background: @rusty_accent; color: white; }
+window.rusty-dialog.ai-dialog list.ai-results > row:hover .dialog-body,
+window.rusty-dialog.ai-dialog list.ai-results > row:selected .dialog-body { color: white; opacity: 0.85; }
+window.rusty-dialog.ai-dialog .ai-reason { font-size: 0.9em; }
+window.rusty-dialog.ai-dialog .ai-note { font-size: 0.9em; }
+.searchbar button.ai-search { border-radius: 0; margin-left: 6px; box-shadow: none; }
 
 scrollbar slider { border-radius: 0; min-width: 6px; min-height: 6px; background: @@fg_dim@@; }
 

@@ -36,6 +36,7 @@ pub(super) fn main_menu() -> gio::Menu {
         ("Pin Folder to Pane", "win.bookmark"),
         ("Reload", "win.reload"),
     ]));
+    m.append_section(None, &section(&[("Search with AI…", "win.ai-search"), ("AI Settings…", "win.ai-settings")]));
     m.append_section(None, &section(&[
         ("Keyboard Shortcuts", "win.shortcuts"),
         ("Check for Updates…", "win.check-updates"),
@@ -118,6 +119,12 @@ impl Win {
             m.append_section(None, &arch);
         }
 
+        if items.iter().all(|i| i.local_path.is_some()) && !items.is_empty() {
+            let ai = gio::Menu::new();
+            ai.append_submenu(Some("Ask AI"), &super::ai::ask_menu(true, single_dir));
+            m.append_section(None, &ai);
+        }
+
         m.append_section(None, &section(&[("Move to Trash", "win.trash"), ("Delete Permanently…", "win.delete")]));
         m
     }
@@ -139,6 +146,11 @@ impl Win {
             ("Show Hidden Files", "app.show-hidden"),
             ("Pin Folder to Pane", "win.bookmark"),
         ]));
+        if self.cur().path().is_some() {
+            let ai = gio::Menu::new();
+            ai.append_submenu(Some("Ask AI"), &super::ai::ask_menu(false, true));
+            m.append_section(None, &ai);
+        }
         m
     }
 }

@@ -22,6 +22,13 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 - Sort by name (natural order), date, size or type: click a column header in details view (first click sorts descending, click again for ascending) or use the menu; show/hide hidden files
 - Live refresh when the folder changes
 - **Recent chats** (pane › Agents, `Ctrl+Shift+A`): a panel beside the pane listing the files and folders your coding agents read or edited in their recent sessions (last 30 days), grouped by chat. Click a file to show it in Rusty, right-click to open it or copy its path, and **Resume** a chat in a terminal (`claude --resume …` or `opencode --session …`, started in the chat's folder). Reads Claude Code's logs in `~/.claude/projects` and OpenCode's database in `~/.local/share/opencode`; nothing is read until you open the panel, and the row only appears once one of them is installed
+- **AI actions** with the AI tool you already use (Claude Code, OpenCode, Codex or Gemini CLI, auto-detected; pick the tool and model in *Menu › AI Settings*):
+  - *Ask AI › Summarize / Explain Folder* (right-click a folder or the background)
+  - *Ask AI › Tidy Up Folder…*: a plan for sorting loose files into subfolders, shown as a checklist before anything moves
+  - *Ask AI › Smart Rename…*: new names from content and dates, editable in a preview
+  - *Search with AI*: describe what you want ("PDFs from last week about invoices") in the filter bar and press *Ask AI* or Ctrl+Enter; only your words are sent
+
+  The AI only suggests; Rusty checks every suggestion and does the file work itself. The tool runs from a private temp folder with its own tools switched off, never in the folder you're browsing.
 - **Personalize**: accent colour (or the XFCE theme's own), XFCE theme / Light / Dark / **Aero** (Frutiger Aero: glossy aqua glass and juicy tiles over a sunny sky-and-hills painting), **Blocks** (chunky voxel blocks, earthy textures and a pixel font) and **Retro** (a mid-90s desktop: teal backdrop, grey bevelled blocks, navy title strips) modes, XFCE or built-in title bar
 
 ## XFCE integration
@@ -78,6 +85,7 @@ Rusty checks GitHub for a new release once a day when it starts, and offers to i
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+L | Type a location |
 | Ctrl+F or just type | Filter |
+| Ctrl+Enter in the filter | Search with AI |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
 | F2 | Rename |
 | Delete / Shift+Delete | Trash / delete permanently |
