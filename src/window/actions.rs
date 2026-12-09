@@ -17,6 +17,7 @@ use std::rc::Rc;
 const SHORTCUTS: &str = "Enter  open    ·    Backspace / Alt+Up  parent folder\n\
 Alt+Left / Alt+Right  back / forward (mouse side buttons too)\n\
 Ctrl+L  type a location    ·    Ctrl+F or just start typing  filter\n\
+Ctrl+Enter in the filter  search with AI\n\
 Ctrl+C / Ctrl+X / Ctrl+V  copy / cut / paste\n\
 F2  rename    ·    Delete  trash    ·    Shift+Delete  delete\n\
 Ctrl+Shift+N  new folder    ·    Ctrl+N  new window    ·    Ctrl+W  close\n\
@@ -37,7 +38,7 @@ const VIEW_SHORTCUTS: &[(&str, &str)] = &[
 ];
 
 impl Win {
-    fn add_act(self: &Rc<Self>, name: &str, f: impl Fn(&Rc<Win>) + 'static) {
+    pub(super) fn add_act(self: &Rc<Self>, name: &str, f: impl Fn(&Rc<Win>) + 'static) {
         let a = gio::SimpleAction::new(name, None);
         let w = self.weak();
         a.connect_activate(move |_, _| {
@@ -48,7 +49,7 @@ impl Win {
         self.window.add_action(&a);
     }
 
-    fn add_string_act(self: &Rc<Self>, name: &str, f: impl Fn(&Rc<Win>, String) + 'static) {
+    pub(super) fn add_string_act(self: &Rc<Self>, name: &str, f: impl Fn(&Rc<Win>, String) + 'static) {
         let a = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
         let w = self.weak();
         a.connect_activate(move |_, p| {

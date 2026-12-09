@@ -5,6 +5,7 @@
 //! `personalize` (accent/mode popover), `menus`, `actions` and `clipboard`.
 
 mod actions;
+mod ai;
 mod clipboard;
 mod menus;
 mod pane;
@@ -136,6 +137,7 @@ impl Win {
 
         let win = Rc::new_cyclic(|weak: &Weak<Win>| Self::build(app, window, weak, folder.clone()));
         win.init_actions();
+        win.init_ai();
         win.install_view_shortcuts();
         win.connect_signals();
         win.apply_view(view);
