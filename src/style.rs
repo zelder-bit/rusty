@@ -146,6 +146,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
+        .replace("@@on_accent@@", on_accent(accent))
         .replace("@@theme_accent@@", p.theme_accent)
         .replace("@@bg@@", p.bg)
         .replace("@@fg_dim@@", p.fg_dim)
@@ -158,6 +159,28 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@pixel_font@@", crate::blocks::FONT_FAMILY)
         .replace("@@wrap@@", &crate::packing::texture_dir().to_string_lossy())
         .replace("@@aero_bg@@", &crate::aero::background_path().to_string_lossy())
+}
+
+/// Text and icon colour that reads best on `accent`: white or black,
+/// whichever has the higher WCAG contrast ratio. Named theme colours
+/// (`@theme_selected_bg_color`) can't be measured here, so they keep white,
+/// which is what the theme pairs with its own selection colour.
+pub fn on_accent(accent: &str) -> &'static str {
+    let Some(hex) = accent.strip_prefix('#') else { return "#ffffff" };
+    let channels: Vec<u8> = match hex.len() {
+        3 | 4 => hex.chars().take(3).filter_map(|c| u8::from_str_radix(&c.to_string().repeat(2), 16).ok()).collect(),
+        6 | 8 => (0..3).filter_map(|i| hex.get(i * 2..i * 2 + 2)).filter_map(|c| u8::from_str_radix(c, 16).ok()).collect(),
+        _ => return "#ffffff",
+    };
+    let [r, g, b] = channels[..] else { return "#ffffff" };
+    let lin = |c: u8| {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let l = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    let on_white = 1.05 / (l + 0.05);
+    let on_black = (l + 0.05) / 0.05;
+    if on_white >= on_black { "#ffffff" } else { "#000000" }
 }
 
 thread_local! {
@@ -202,6 +225,38 @@ mod tests {
                 assert!(!css.contains("@@"), "{mode:?} left a token");
             }
         }
+    }
+
+    #[test]
+    fn text_on_accent_stays_readable() {
+        for (name, hex) in ACCENTS {
+            let fg = on_accent(hex);
+            let contrast = |a: &str, b: &str| {
+                let l = |h: &str| {
+                    let c = |i: usize| {
+                        let v = f64::from(u8::from_str_radix(&h[i..i + 2], 16).unwrap()) / 255.0;
+                        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+                    };
+                    0.2126 * c(1) + 0.7152 * c(3) + 0.0722 * c(5)
+                };
+                let (x, y) = (l(a), l(b));
+                (x.max(y) + 0.05) / (x.min(y) + 0.05)
+            };
+            assert!(contrast(fg, hex) >= 4.5, "{name}: {fg} on {hex} is below 4.5:1");
+        }
+        assert_eq!(on_accent("#000080"), "#ffffff");
+        assert_eq!(on_accent("#f0a30a"), "#000000");
+        assert_eq!(on_accent("#ff0"), "#000000");
+        assert_eq!(on_accent("@theme_selected_bg_color"), "#ffffff");
+    }
+
+    #[test]
+    fn retro_selection_follows_accent() {
+        let css = build_css(&Accent::Hex("#f0a30a".into()), Mode::Retro);
+        let retro = css.split("Retro mode").nth(1).unwrap();
+        assert!(!retro.contains("row:selected { background-color: @retro_navy"));
+        assert!(retro.contains("@define-color retro_on_accent #000000;"));
+        assert!(retro.contains("row:selected { background-color: @rusty_accent; color: @retro_on_accent; }"));
     }
 
     #[test]
