@@ -4,6 +4,7 @@ mod aero;
 mod ai;
 mod archive;
 mod blocks;
+mod chats;
 mod dbus;
 mod dialog;
 mod fileops;

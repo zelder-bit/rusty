@@ -265,3 +265,37 @@ pub fn open_terminal(dir: &std::path::Path) -> bool {
     }
     false
 }
+
+/// Run `argv` in a new terminal window, starting in `dir`. When the program
+/// ends the terminal keeps a shell open there, so its output stays readable.
+pub fn run_in_terminal(dir: &std::path::Path, argv: &[String]) -> Result<(), String> {
+    use std::process::Command;
+    // sh -c '"$@"; exec "${SHELL:-sh}"' sh PROGRAM ARGS…  (no quoting needed)
+    let mut inner: Vec<String> = vec!["sh".into(), "-c".into(), r#""$@"; exec "${SHELL:-sh}""#.into(), "sh".into()];
+    inner.extend(argv.iter().cloned());
+    let d = dir.to_string_lossy().to_string();
+    let mut cmds: Vec<Vec<String>> = vec![];
+    let mut with = |prog: &str, before: &[&str]| {
+        if glib::find_program_in_path(prog).is_some() {
+            let mut c: Vec<String> = std::iter::once(prog).chain(before.iter().copied()).map(String::from).collect();
+            c.extend(inner.iter().cloned());
+            cmds.push(c);
+        }
+    };
+    let wd = format!("--working-directory={d}");
+    with("xfce4-terminal", &[&wd, "-x"]);
+    with("x-terminal-emulator", &["-e"]);
+    with("gnome-terminal", &[&wd, "--"]);
+    with("konsole", &["--workdir", &d, "-e"]);
+    with("kitty", &["--directory", &d]);
+    with("alacritty", &["--working-directory", &d, "-e"]);
+    with("foot", &[&wd]);
+    with("xterm", &["-e"]);
+    for c in cmds {
+        if let Ok(mut child) = Command::new(&c[0]).args(&c[1..]).current_dir(dir).spawn() {
+            std::thread::spawn(move || child.wait());
+            return Ok(());
+        }
+    }
+    Err("Couldn't find a terminal to open".into())
+}

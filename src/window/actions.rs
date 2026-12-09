@@ -22,7 +22,8 @@ Ctrl+C / Ctrl+X / Ctrl+V  copy / cut / paste\n\
 F2  rename    ·    Delete  trash    ·    Shift+Delete  delete\n\
 Ctrl+Shift+N  new folder    ·    Ctrl+N  new window    ·    Ctrl+W  close\n\
 Ctrl+H  hidden files    ·    Ctrl+1 / Ctrl+2  tiles / details\n\
-Ctrl+D  pin folder to pane    ·    F4  terminal here    ·    F5  reload";
+Ctrl+D  pin folder to pane    ·    F4  terminal here    ·    F5  reload\n\
+Ctrl+Shift+A  recent chats (files your coding agents touched)";
 
 /// Keys handled only while the file view has focus, so they don't steal
 /// Ctrl+C / Delete / Backspace from the location and search entries.
@@ -71,6 +72,13 @@ impl Win {
             s.loc_entry.grab_focus();
         });
         self.add_act("search", |s| s.btn_search.set_active(!s.btn_search.is_active()));
+        self.add_act("recent-chats", |s| {
+            if crate::chats::any_available() {
+                s.toggle_chats();
+            } else {
+                s.show_banner("No Claude Code or OpenCode chats found on this computer", true);
+            }
+        });
         self.add_act("new-window", |s| new_window(&s.app, Some(s.cur()), Select::none()));
         self.add_act("new-folder", |s| s.act_new_folder());
         self.add_act("open", |s| s.act_open());
@@ -651,6 +659,7 @@ pub fn register_app_actions(app: &gtk::Application) {
         ("win.view-list", &["<Control>2"]),
         ("win.bookmark", &["<Control>d"]),
         ("win.open-terminal", &["F4"]),
+        ("win.recent-chats", &["<Control><Shift>a"]),
         ("win.rename", &["F2"]),
         ("win.close", &["<Control>w"]),
         ("app.quit", &["<Control>q"]),

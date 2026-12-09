@@ -41,9 +41,6 @@ impl Win {
             let b = gtk::Button::builder().tooltip_text(name).build();
             b.add_css_class("swatch");
             b.add_css_class(&format!("swatch-{}", name.to_lowercase()));
-            if accent == Accent::Theme {
-                b.set_tooltip_text(Some("Use the XFCE theme's selection colour"));
-            }
             self.swatches.borrow_mut().push((b.clone(), accent.clone()));
             b.connect_clicked(move |_| {
                 crate::set_accent(accent.clone());
@@ -68,6 +65,9 @@ impl Win {
             t.connect_toggled(move |b| {
                 if b.is_active() {
                     crate::set_mode(mode);
+                    for w in all_windows() {
+                        w.mark_swatches();
+                    }
                 }
             });
             row.attach(&t, (i % 3) as i32, (i / 3) as i32, 1, 1);
@@ -107,8 +107,20 @@ impl Win {
     }
 
     fn mark_swatches(&self) {
-        let accent = shared().settings.borrow().accent.clone();
+        let sh = shared();
+        let (accent, mode) = {
+            let s = sh.settings.borrow();
+            (s.accent.clone(), s.mode)
+        };
         for (b, a) in self.swatches.borrow().iter() {
+            if *a == Accent::Theme {
+                let tip = if crate::style::theme_accent_follows_xfce(mode) {
+                    "Theme: use the XFCE theme's selection colour".to_string()
+                } else {
+                    format!("Theme: use {} mode's own accent", mode.label())
+                };
+                b.set_tooltip_text(Some(&tip));
+            }
             if *a == accent {
                 b.add_css_class("chosen");
             } else {

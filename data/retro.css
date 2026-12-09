@@ -242,3 +242,24 @@ window.rusty scrollbar slider {
   background-image: none;
   box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
 }
+
+/* Recent chats: a raised grey window with a navy title strip */
+window.rusty .chats-panel {
+  background-color: @retro_face;
+  border: none;
+  margin: 8px 18px 8px 2px;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light, 4px 4px rgba(0,0,0,0.35);
+  padding: 3px;
+}
+window.rusty .chats-head { background-color: @retro_navy; color: #ffffff; padding: 4px 4px 4px 10px; border: none; }
+window.rusty .chats-head .dim { color: #c0c0ff; }
+window.rusty .chats-title { font-size: 15px; font-weight: 700; }
+window.rusty .chats-head button { color: #ffffff; }
+window.rusty .chat-card { border-bottom: 1px solid @retro_shadow; }
+window.rusty button.chat-resume {
+  background-color: @retro_face; color: #000000; font-weight: 400;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+}
+window.rusty button.chat-resume:hover { background-color: #c8c8c8; }
+window.rusty button.chat-file:hover { background-color: transparent; text-decoration: underline; }
+window.rusty .chat-tag, window.rusty button.chat-more { color: @retro_navy; border-color: @retro_navy; }

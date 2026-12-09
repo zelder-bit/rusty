@@ -1,6 +1,6 @@
 [package]
 name = "rusty"
-version = "0.1.10"
+version = "0.1.11"
 description = "A flat, tile-based file manager for XFCE"
 license = "MIT"
 edition = "2024"
@@ -10,6 +10,7 @@ rust-version = "1.85"
 flate2 = "1.1.11"
 gdk-pixbuf = "0.22.11"
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_8"] }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 tar = "0.4.46"

@@ -21,6 +21,7 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 - **Compress** to .zip or .tar.gz and **Extract Here** for .zip, .tar, .tar.gz (built in, no extra tools needed)
 - Sort by name (natural order), date, size or type: click a column header in details view (first click sorts descending, click again for ascending) or use the menu; show/hide hidden files
 - Live refresh when the folder changes
+- **Recent chats** (pane › Agents, `Ctrl+Shift+A`): a panel beside the pane listing the files and folders your coding agents read or edited in their recent sessions (last 30 days), grouped by chat. Click a file to show it in Rusty, right-click to open it or copy its path, and **Resume** a chat in a terminal (`claude --resume …` or `opencode --session …`, started in the chat's folder). Reads Claude Code's logs in `~/.claude/projects` and OpenCode's database in `~/.local/share/opencode`; nothing is read until you open the panel, and the row only appears once one of them is installed
 - **AI actions** with the AI tool you already use (Claude Code, OpenCode, Codex or Gemini CLI, auto-detected; pick the tool and model in *Menu › AI Settings*):
   - *Ask AI › Summarize / Explain Folder* (right-click a folder or the background)
   - *Ask AI › Tidy Up Folder…*: a plan for sorting loose files into subfolders, shown as a checklist before anything moves
@@ -94,6 +95,7 @@ Rusty checks GitHub for a new release once a day when it starts, and offers to i
 | Ctrl+1 / Ctrl+2 | Tiles / details |
 | Ctrl+D | Pin folder to pane |
 | F4 | Terminal here |
+| Ctrl+Shift+A | Recent chats |
 | F5 | Reload |
 
 ## Development
