@@ -18,7 +18,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 - **Header bar**: back, forward, up, home, reload, new folder, terminal here and **Ask AI**
 - **File work**: copy, cut and paste (Thunar-compatible clipboard), drag and drop, rename, Trash and restore, compress and extract (.zip, .tar.gz)
 - **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`)
-- **Personalize**: an accent colour and six modes: XFCE theme, Light, Dark, Aero, Blocks and Retro
+- **Personalize**: an accent colour and seven modes: XFCE theme, Light, Dark, Aero, Blocks, Retro and Bubble Wrap
 - **XFCE integration**: shows up in *Default Applications*, and opens for "Show in folder" from Firefox, Chromium and Flatpak apps
 - **Updates itself** from GitHub releases (daily check, can be turned off)
 

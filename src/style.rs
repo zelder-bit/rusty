@@ -1,5 +1,5 @@
 //! Flat, tile-based styling. The CSS lives in `data/style.css` (plus
-//! `data/fixed.css` for every mode but System, and `data/aero.css`, `data/blocks.css` or `data/retro.css` for Aero, Blocks and Retro mode); `@@name@@` tokens are filled from the
+//! `data/fixed.css` for every mode but System, and `data/aero.css`, `data/blocks.css`, `data/retro.css` or `data/bubblewrap.css` for Aero, Blocks, Retro and Bubble Wrap mode); `@@name@@` tokens are filled from the
 //! mode's palette at runtime so the accent colour and mode change live.
 
 use crate::settings::{Accent, Mode};
@@ -10,6 +10,7 @@ const TEMPLATE: &str = include_str!("../data/style.css");
 const AERO: &str = include_str!("../data/aero.css");
 const BLOCKS: &str = include_str!("../data/blocks.css");
 const RETRO: &str = include_str!("../data/retro.css");
+const BUBBLE_WRAP: &str = include_str!("../data/bubblewrap.css");
 const FIXED: &str = include_str!("../data/fixed.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
@@ -107,6 +108,18 @@ impl Mode {
                 border: "#808080",
                 theme_accent: "#000080",
             },
+            // Packing boxes: kraft cardboard chrome, tape and peanuts, and
+            // bubble wrap over whatever is selected; data/bubblewrap.css.
+            Mode::BubbleWrap => Palette {
+                bg: "#c49a66",
+                fg: "#2b1c0e",
+                fg_dim: "#6a4c2e",
+                pane_bg: "#b0844f",
+                surface: "#f7f1e3",
+                hover: "rgba(255,250,235,0.22)",
+                border: "rgba(70,40,15,0.35)",
+                theme_accent: "#c8321f",
+            },
         }
     }
 }
@@ -129,6 +142,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Aero => format!("{TEMPLATE}\n{FIXED}\n{AERO}"),
         Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),
         Mode::Retro => format!("{TEMPLATE}\n{FIXED}\n{RETRO}"),
+        Mode::BubbleWrap => format!("{TEMPLATE}\n{FIXED}\n{BUBBLE_WRAP}"),
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
@@ -142,6 +156,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@border@@", p.border)
         .replace("@@tex@@", &crate::blocks::texture_dir().to_string_lossy())
         .replace("@@pixel_font@@", crate::blocks::FONT_FAMILY)
+        .replace("@@wrap@@", &crate::packing::texture_dir().to_string_lossy())
         .replace("@@aero_bg@@", &crate::aero::background_path().to_string_lossy())
 }
 

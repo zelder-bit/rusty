@@ -1,0 +1,433 @@
+/* ==========================================================================
+   Bubble Wrap mode: packing boxes. Kraft cardboard chrome held together with
+   brown packing tape and silver duct tape, foam peanuts settled at the
+   bottom of the panes, a shipping label for the folder name, and a sheet of
+   bubble wrap over whatever is selected, stretched until it bulges outward.
+   Appended after style.css, so these rules win where they overlap.
+   All art is drawn by src/packing.rs and written to @@wrap@@.
+   ========================================================================== */
+
+@define-color box_edge #6b4422;
+@define-color box_dark #8c6236;
+@define-color box_light #dcbb8c;
+@define-color ink #2b1c0e;
+@define-color stamp_red #c8321f;
+
+/* ---------- the box itself ---------- */
+window.rusty, window.rusty-dialog {
+  background-color: @@bg@@;
+  background-image: url("file://@@wrap@@/cardboard.png");
+}
+
+/* Toolbar: the lid, with a strip of packing tape across the seam */
+window.rusty headerbar {
+  background-color: #b88c58;
+  background-image:
+    url("file://@@wrap@@/packing-tape.png"),
+    linear-gradient(rgba(255,240,210,0.10), rgba(60,30,5,0.10)),
+    url("file://@@wrap@@/cardboard.png");
+  background-repeat: repeat-x, no-repeat, repeat;
+  background-position: 0 50%, 0 0, 0 0;
+  border-bottom: 3px solid @box_edge;
+  box-shadow: inset 0 -1px rgba(255,235,200,0.35), 0 2px 4px rgba(50,25,5,0.25);
+  min-height: 48px;
+}
+
+/* Header buttons: little squares of bubble wrap stuck on the lid */
+window.rusty headerbar button,
+window.rusty-dialog button,
+window.rusty .settings-box togglebutton {
+  background-color: rgba(235,242,248,0.55);
+  background-image: url("file://@@wrap@@/bubbles.png");
+  background-size: 24px 21px;
+  color: @ink;
+  border: 1px solid rgba(80,50,20,0.45);
+  border-radius: 3px;
+  box-shadow: inset 0 1px rgba(255,255,255,0.7), 0 1px 2px rgba(50,25,5,0.30);
+  margin: 0 2px;
+  transition: all 120ms ease-out;
+}
+window.rusty headerbar button:hover,
+window.rusty-dialog button:hover,
+window.rusty .settings-box togglebutton:hover {
+  background-color: rgba(250,252,255,0.80);
+  box-shadow: inset 0 1px rgba(255,255,255,0.9), 0 2px 5px rgba(50,25,5,0.35);
+}
+/* Pressed or latched: the square goes accent-coloured and puffs outward
+   (see "the bulge" below) */
+window.rusty headerbar button:checked,
+window.rusty .settings-box togglebutton:checked,
+window.rusty headerbar button:active,
+window.rusty-dialog button:active {
+  background-color: @rusty_accent;
+  background-image: none;
+  color: white;
+  border-radius: 11px;
+  border-image-width: 50% 20px;
+  box-shadow: 0 0 0 1px shade(@rusty_accent, 0.55), 0 2px 2px rgba(40,20,0,0.45), 0 5px 9px rgba(40,20,0,0.45);
+  text-shadow: 0 1px 2px rgba(0,0,0,0.7);
+  -gtk-icon-shadow: 0 1px 2px rgba(0,0,0,0.7);
+}
+/* An icon button is too short for the middle to repeat: just the two caps */
+window.rusty headerbar button.image-button:checked,
+window.rusty headerbar button.image-button:active { border-image-width: 50%; }
+window.rusty headerbar button:checked .persona-dot { background-color: white; }
+window.rusty headerbar button:disabled { opacity: 0.5; color: @ink; }
+
+/* Back / Forward / Up: one big bubble each */
+window.rusty headerbar button.nav {
+  border-radius: 999px;
+  border: 1px solid rgba(80,60,40,0.45);
+  min-width: 30px; min-height: 30px;
+  margin: 0 3px;
+  background-color: transparent;
+  background-image: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.55) 18%, rgba(225,238,248,0.35) 45%, rgba(170,195,215,0.45) 85%, rgba(255,255,255,0.8) 100%);
+  background-size: 100% 100%;
+  box-shadow: 0 2px 3px rgba(50,25,5,0.35);
+}
+window.rusty headerbar button.nav:hover {
+  background-color: alpha(@rusty_accent, 0.35);
+  border-color: @rusty_accent;
+  color: @ink;
+}
+window.rusty headerbar button.nav:active {
+  border-image-source: none;
+  border-radius: 999px;
+  background-color: @rusty_accent;
+  background-image: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.45) 16%, rgba(255,255,255,0.10) 45%, rgba(40,15,0,0.35) 88%, rgba(255,255,255,0.55) 100%);
+  box-shadow: 0 0 0 1px shade(@rusty_accent, 0.55), 0 4px 7px rgba(40,20,0,0.5);
+}
+window.rusty headerbar button.nav:disabled { opacity: 0.45; }
+
+/* Accent swatches keep their own colour */
+window.rusty headerbar button.swatch,
+window.rusty .swatch {
+  background-image: url("file://@@wrap@@/bubbles.png");
+  background-size: 15px 13px;
+  border: 1px solid rgba(60,35,15,0.5);
+  border-radius: 3px;
+}
+window.rusty .swatch.chosen { box-shadow: 0 0 0 2px white, 0 0 0 4px @ink; }
+
+/* ---------- the bulge: whatever is selected, wrapped and pushed out ----------
+   bulge-row.png is a cushion of bubble wrap 96px tall: a 48px cap at each
+   end and a middle that repeats. It is used as a border-image whose top and
+   bottom halves meet in the middle of the widget, so the caps keep their
+   shape and the bubbles scale with the widget's height. A border-image is
+   not clipped by border-radius; the picture has its own rounded outline,
+   and each rule's border-radius (about 0.27 of the height) and cap width
+   (half the height) are set to match it. */
+window.rusty headerbar button:checked,
+window.rusty .settings-box togglebutton:checked,
+window.rusty headerbar button:active,
+window.rusty-dialog button:active,
+.pane button.active,
+columnview.details > listview > row:selected,
+popover modelbutton:hover,
+popover.menu modelbutton:hover,
+popover.menu modelbutton:selected,
+button.chat-resume {
+  background-image: none;
+  border-image-source: url("file://@@wrap@@/bulge-row.png");
+  border-image-slice: 48;
+  border-image-repeat: round;
+}
+
+/* ---------- side pane: a box flap, peanuts settled at the bottom ---------- */
+.pane {
+  background-color: @@pane_bg@@;
+  background-image:
+    url("file://@@wrap@@/peanuts.png"),
+    linear-gradient(rgba(70,40,10,0.16), rgba(70,40,10,0.16)),
+    url("file://@@wrap@@/cardboard.png");
+  background-repeat: repeat-x, no-repeat, repeat;
+  background-position: 0 100%, 0 0, 0 0;
+  border-right: 3px solid @box_edge;
+  box-shadow: inset -2px 0 rgba(255,235,200,0.25);
+  padding-bottom: 56px;
+}
+.pane-header {
+  background-image: url("file://@@wrap@@/fragile.png");
+  background-repeat: no-repeat;
+  background-position: 100% 50%;
+  background-size: 92px 35px;
+}
+.pane-title { font-weight: 800; font-size: 24px; color: @ink; letter-spacing: 1px; }
+.pane-section { color: #4e3218; }
+.pane button { color: @ink; border-radius: 3px; }
+.pane button:hover { background-color: rgba(255,248,230,0.25); }
+.pane-icon {
+  border-radius: 3px;
+  background-image: url("file://@@wrap@@/fibers.png");
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.18);
+}
+.pane button.active {
+  background-color: @rusty_accent;
+  color: white;
+  border-radius: 9px;
+  border-image-width: 50% 16px;
+  box-shadow: 0 0 0 1px shade(@rusty_accent, 0.55), 0 2px 2px rgba(40,20,0,0.40), 0 5px 9px rgba(40,20,0,0.40);
+  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+}
+.pane button.active .pane-icon { background-color: rgba(255,255,255,0.25); }
+
+/* ---------- headings: a shipping label stuck on the box ---------- */
+.heading {
+  background-color: @@surface@@;
+  background-image: url("file://@@wrap@@/barcode.png"), url("file://@@wrap@@/fibers.png");
+  background-repeat: no-repeat, repeat;
+  background-position: 100% 50%, 0 0;
+  background-size: 133px 24px, auto;
+  color: @ink;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0;
+  margin: 14px 28px 6px 22px;
+  padding: 6px 150px 6px 16px;
+  border: 1px solid rgba(60,40,20,0.35);
+  border-left: 8px solid @stamp_red;
+  box-shadow: 0 2px 3px rgba(50,25,5,0.30);
+}
+.crumbs button { color: #4e3218; }
+.crumbs button:hover { color: @stamp_red; }
+.crumbs button.current { color: @ink; }
+.crumbs .sep { color: #7b5a37; }
+.crumbs entry, .searchbar entry, window.rusty-dialog entry {
+  background-color: @@surface@@;
+  color: @ink;
+  border: 1px solid rgba(60,40,20,0.45);
+  border-radius: 2px;
+}
+
+/* ---------- the open box: darker inside, peanuts in the bottom ---------- */
+.view {
+  background-color: #a8783f;
+  background-image:
+    url("file://@@wrap@@/peanuts.png"),
+    linear-gradient(rgba(60,30,5,0.30), rgba(60,30,5,0.08) 30px, rgba(60,30,5,0.08) 70%, rgba(60,30,5,0.22)),
+    url("file://@@wrap@@/cardboard.png");
+  background-repeat: repeat-x, no-repeat, repeat;
+  background-position: 0 100%, 0 0, 0 0;
+  border-top: 3px solid @box_edge;
+  border-bottom: 3px solid @box_edge;
+  box-shadow: inset 0 8px 10px -6px rgba(40,20,0,0.55);
+}
+.empty-label { color: #3e2812; font-weight: 600; }
+
+/* ---------- tiles: parcels, folders are taped-up boxes ---------- */
+.tile {
+  border-radius: 3px;
+  background-image: url("file://@@wrap@@/fibers.png");
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.22), 0 2px 3px rgba(40,20,0,0.35);
+}
+.tile.kind-folder, .tile.kind-archive {
+  background-color: #cfa46b;
+  background-image:
+    url("file://@@wrap@@/packing-tape-v.png"),
+    linear-gradient(rgba(255,240,210,0.15), rgba(80,40,5,0.15)),
+    url("file://@@wrap@@/cardboard.png");
+  background-repeat: repeat-y, no-repeat, repeat;
+  background-position: 50% 0, 0 0, 0 0;
+  background-size: 30px 64px, auto, auto;
+  box-shadow: inset 0 0 0 1px rgba(80,45,15,0.55), inset 0 3px rgba(255,235,200,0.35), 0 2px 3px rgba(40,20,0,0.35);
+}
+/* Archives are the heavy ones: duct-taped shut */
+.tile.kind-archive {
+  background-image:
+    linear-gradient(90deg, rgba(0,0,0,0.18), transparent 2px, transparent 30px, rgba(0,0,0,0.18) 32px, transparent 32px),
+    url("file://@@wrap@@/duct-tape.png"),
+    url("file://@@wrap@@/cardboard.png");
+  background-repeat: no-repeat, repeat-y, repeat;
+  background-size: 32px 100%, 32px 64px, auto;
+  background-position: 50% 0, 50% 0, 0 0;
+}
+.tile.kind-folder .tile-name, .tile.kind-folder .tile-meta, .tile.kind-folder .tile-icon,
+.tile.kind-archive .tile-name, .tile.kind-archive .tile-meta, .tile.kind-archive .tile-icon {
+  color: @ink;
+  text-shadow: 0 1px rgba(255,240,215,0.6);
+  -gtk-icon-shadow: 0 1px rgba(255,240,215,0.6);
+}
+/* Sticker colours: muted, like printed shipping labels */
+.tile.kind-image { background-color: #4e8a5c; }
+.tile.kind-video { background-color: #a8443a; }
+.tile.kind-audio { background-color: #c47a2c; }
+.tile.kind-document { background-color: #3e679a; }
+.tile.kind-spreadsheet { background-color: #2f7a6c; }
+.tile.kind-presentation { background-color: #b85b2e; }
+.tile.kind-pdf { background-color: #9c2f2a; }
+.tile.kind-code { background-color: #3f4a52; }
+.tile.kind-text { background-color: #5d6670; }
+.tile.kind-executable { background-color: #6a4c94; }
+.tile.kind-other { background-color: #6e7468; }
+.tile .tile-name, .tile .tile-meta { text-shadow: 0 1px 2px rgba(0,0,0,0.45); }
+
+gridview.tiles > child:hover .tile {
+  box-shadow: inset 0 0 0 2px rgba(255,250,235,0.6), 0 3px 6px rgba(40,20,0,0.40);
+}
+/* Selected: wrapped in bubble wrap and pushed out from behind. The tile
+   swells past its slot into a pillow, and bulge.png is the sheet over it
+   (thumbnail included): lit as a dome, with the bubbles and the seams
+   between them pulled long towards the edges. */
+gridview.tiles > child:selected .tile {
+  border-radius: 24px;
+  box-shadow:
+    0 0 0 2px shade(@rusty_accent, 0.85),
+    0 3px 3px rgba(30,15,0,0.45),
+    0 13px 20px rgba(30,15,0,0.55);
+  transform: scale(1.10);
+  transition: all 220ms cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+gridview.tiles > child:selected .tile .tile-wrap {
+  background-image: url("file://@@wrap@@/bulge.png");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+gridview.tiles > child:selected .tile .tile-name,
+gridview.tiles > child:selected .tile .tile-meta { text-shadow: 0 1px 2px rgba(0,0,0,0.75), 0 0 5px rgba(0,0,0,0.4); }
+gridview.tiles > child:selected .tile.kind-folder .tile-name, gridview.tiles > child:selected .tile.kind-folder .tile-meta,
+gridview.tiles > child:selected .tile.kind-archive .tile-name, gridview.tiles > child:selected .tile.kind-archive .tile-meta {
+  text-shadow: 0 1px rgba(255,240,215,0.8), 0 0 4px rgba(255,240,215,0.7);
+}
+.tile .tile-name.on-image { background-color: rgba(40,25,10,0.6); }
+/* A thumbnail's name strip would flatten the pillow: fade it in instead */
+gridview.tiles > child:selected .tile .tile-name.on-image {
+  background-color: transparent;
+  background-image: linear-gradient(rgba(40,25,10,0), rgba(40,25,10,0.7));
+  padding-top: 14px;
+}
+
+/* ---------- details list ---------- */
+columnview.details { color: @ink; }
+columnview.details header button {
+  background-color: rgba(150,150,155,0.0);
+  background-image: url("file://@@wrap@@/duct-tape.png");
+  color: #1e1e1e;
+  border: none;
+  border-bottom: 2px solid rgba(0,0,0,0.25);
+  text-shadow: 0 1px rgba(255,255,255,0.45);
+}
+columnview.details > listview > row { border-radius: 4px; margin: 1px 6px; }
+columnview.details > listview > row:hover { background-color: rgba(255,248,230,0.22); }
+columnview.details > listview > row:selected {
+  background-color: @rusty_accent;
+  color: white;
+  border-radius: 13px;
+  border-image-width: 50% 24px;
+  box-shadow: 0 0 0 1px shade(@rusty_accent, 0.55), 0 3px 3px rgba(30,15,0,0.40), 0 9px 14px rgba(30,15,0,0.45);
+  text-shadow: 0 1px 2px rgba(0,0,0,0.8), 0 0 5px rgba(0,0,0,0.45);
+}
+columnview.details > listview > row:selected .dim { color: rgba(255,255,255,0.9); }
+.square-icon {
+  border-radius: 3px;
+  background-image: url("file://@@wrap@@/fibers.png");
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.2);
+}
+.square-icon.kind-folder, .square-icon.kind-archive {
+  background-color: #cfa46b;
+  background-image: url("file://@@wrap@@/packing-tape-v.png"), url("file://@@wrap@@/cardboard.png");
+  background-repeat: repeat-y, repeat;
+  background-position: 50% 0, 0 0;
+  background-size: 9px 22px, auto;
+  color: @ink;
+}
+.square-icon.kind-archive {
+  background-image: url("file://@@wrap@@/duct-tape.png"), url("file://@@wrap@@/cardboard.png");
+  background-size: 10px 40px, auto;
+}
+.square-icon.kind-image { background-color: #4e8a5c; }
+.square-icon.kind-video { background-color: #a8443a; }
+.square-icon.kind-audio { background-color: #c47a2c; }
+.square-icon.kind-document { background-color: #3e679a; }
+.square-icon.kind-spreadsheet { background-color: #2f7a6c; }
+.square-icon.kind-presentation { background-color: #b85b2e; }
+.square-icon.kind-pdf { background-color: #9c2f2a; }
+.square-icon.kind-code { background-color: #3f4a52; }
+.square-icon.kind-text { background-color: #5d6670; }
+.square-icon.kind-executable { background-color: #6a4c94; }
+.square-icon.kind-other { background-color: #6e7468; }
+.dim { color: #5a3e22; }
+
+/* ---------- status bar: a strip of duct tape ---------- */
+.statusbar {
+  background-color: #a8acae;
+  background-image: url("file://@@wrap@@/duct-tape.png");
+  color: #1e1e1e;
+  border-top: 1px solid rgba(0,0,0,0.3);
+  box-shadow: inset 0 1px rgba(255,255,255,0.4), 0 -2px 3px rgba(40,20,0,0.25);
+  text-shadow: 0 1px rgba(255,255,255,0.5);
+  font-weight: 600;
+}
+.banner {
+  background-image: url("file://@@wrap@@/packing-tape.png");
+  background-size: auto 100%;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+}
+
+/* ---------- popovers, dialogs, tooltips: label paper ---------- */
+popover > contents {
+  background-color: @@surface@@;
+  background-image: url("file://@@wrap@@/fibers.png");
+  color: @ink;
+  border: 1px solid rgba(60,40,20,0.45);
+  box-shadow: inset 0 5px @stamp_red;
+}
+popover > arrow { background-color: @@surface@@; }
+popover modelbutton:hover,
+popover.menu modelbutton:hover,
+popover.menu modelbutton:selected {
+  background-color: @rusty_accent;
+  color: white;
+  border-radius: 11px;
+  border-image-width: 50% 20px;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+}
+window.rusty-dialog { border-top: 10px solid #a8acae; }
+window.rusty-dialog .dialog-body { color: #4e3218; }
+window.rusty-dialog button.suggested,
+window.rusty-dialog button.destructive {
+  background-image: url("file://@@wrap@@/bubbles.png");
+  background-size: 24px 21px;
+}
+window.rusty-dialog button.suggested {
+  background-color: @rusty_accent;
+  color: white;
+  text-shadow: 0 1px 1px rgba(0,0,0,0.45);
+}
+window.rusty-dialog button.destructive { background-color: #9c2f2a; color: white; }
+tooltip {
+  background-color: @@surface@@;
+  color: @ink;
+  border: 1px solid rgba(60,40,20,0.5);
+}
+scrollbar slider {
+  min-width: 8px;
+  border-radius: 4px;
+  background-color: #a8acae;
+  background-image: url("file://@@wrap@@/duct-tape.png");
+}
+
+/* ---------- recent chats: another flap of the box ---------- */
+.chats-panel {
+  background-color: @@pane_bg@@;
+  background-image: linear-gradient(rgba(255,240,210,0.12), rgba(255,240,210,0.12)), url("file://@@wrap@@/cardboard.png");
+  border-left: 3px solid @box_edge;
+  border-right: 3px solid @box_edge;
+  box-shadow: 6px 0 12px rgba(40,20,0,0.35);
+}
+.chats-head {
+  background-image: url("file://@@wrap@@/packing-tape.png");
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  border-color: rgba(70,40,15,0.35);
+}
+.chats-title { font-weight: 700; }
+.chat-card { border-color: rgba(70,40,15,0.30); }
+button.chat-resume {
+  background-color: @rusty_accent;
+  border-radius: 8px;
+  border-image-width: 50% 14px;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+}
+.chat-tag { color: @stamp_red; border-color: @stamp_red; }
+button.chat-more { color: @stamp_red; }
+.chats-panel .dim { color: #5a3e22; }

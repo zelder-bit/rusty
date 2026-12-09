@@ -161,6 +161,8 @@ gridview.tiles > child:selected .tile { box-shadow: inset 0 0 0 4px @@fg@@; }
 .tile .tile-name.on-image { background: rgba(0,0,0,0.5); padding-top: 6px; }
 .tile.hidden-file { opacity: 0.6; }
 .tile picture { background: rgba(0,0,0,0.25); }
+/* The sheet over a tile (see tile_widget); GTK themes give boxes in a grid a margin */
+.tile .tile-wrap { margin: 0; }
 
 /* ---------- details list ---------- */
 columnview.details { background: transparent; color: @@fg@@; }
@@ -230,7 +232,7 @@ popover modelbutton:hover { background: @rusty_accent; color: white; }
 .swatch.swatch-violet { background-color: #6a3fc1; }
 .swatch.swatch-steel { background-color: #546e7a; }
 /* The Theme swatch previews what picking it applies: the XFCE selection
-   colour in System/Light/Dark, the mode's own accent in Aero/Blocks/Retro. */
+   colour in System/Light/Dark, the mode's own accent in Aero/Blocks/Retro/Bubble Wrap. */
 .swatch.swatch-theme { background-color: @@theme_accent@@; }
 .swatch.chosen { box-shadow: inset 0 0 0 3px @@fg@@; }
 .settings-title { font-size: 18px; font-weight: 300; padding: 4px 12px; }
