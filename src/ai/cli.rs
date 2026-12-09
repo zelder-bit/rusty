@@ -308,6 +308,10 @@ struct Run {
 
 /// Run `cmd` with `input` on stdin, killing it after `timeout`.
 fn run_with_input(mut cmd: Command, input: &str, timeout: Duration) -> Result<Run, String> {
+    use std::os::unix::process::CommandExt;
+    // Its own process group, so a timeout also stops anything it started
+    // (which could otherwise hold the output pipes open forever).
+    cmd.process_group(0);
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -338,6 +342,7 @@ fn run_with_input(mut cmd: Command, input: &str, timeout: Duration) -> Result<Ru
         match child.try_wait() {
             Ok(Some(st)) => break st,
             Ok(None) if start.elapsed() > timeout => {
+                let _ = Command::new("kill").arg("-KILL").arg(format!("-{}", child.id())).status();
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!("no answer after {} seconds", timeout.as_secs()));
@@ -435,8 +440,11 @@ mod tests {
         let r = run_with_input(cmd, "hello", Duration::from_secs(5)).unwrap();
         assert!(r.success);
         assert_eq!(r.stdout, "hello");
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
+        // A child that leaves a grandchild holding the pipes still times out promptly.
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 30 & sleep 30"]);
+        let t = Instant::now();
         assert!(run_with_input(cmd, "", Duration::from_millis(200)).is_err());
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 }

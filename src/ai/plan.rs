@@ -243,8 +243,10 @@ pub fn rename_prompt(folder: &str, listing: &str, snippets: &str, wish: &str) ->
 }
 
 /// Keep renames of the given files to valid, unique, non-clashing names.
-/// `existing` is every name in the folder.
-pub fn check_renames(reply: RenameReply, selected: &[String], existing: &[String]) -> Vec<Rename> {
+/// `existing` is every name in the folder. `add_ext` names the files (not
+/// folders) whose extension goes back on if the new name has none at all:
+/// the AI's names for files; empty for names the user typed.
+pub fn check_renames(reply: RenameReply, selected: &[String], existing: &[String], add_ext: &HashSet<String>) -> Vec<Rename> {
     let selected: HashSet<&str> = selected.iter().map(String::as_str).collect();
     let mut out: Vec<Rename> = vec![];
     let mut seen_from = HashSet::new();
@@ -254,7 +256,7 @@ pub fn check_renames(reply: RenameReply, selected: &[String], existing: &[String
         }
         let mut to = r.to.trim().to_string();
         let ext = split_ext(&r.from).1;
-        if !ext.is_empty() && !to.to_lowercase().ends_with(&ext.to_lowercase()) {
+        if add_ext.contains(&r.from) && !ext.is_empty() && split_ext(&to).1.is_empty() {
             to.push_str(ext);
         }
         if !valid_name(&to) || to == r.from {
@@ -277,7 +279,8 @@ pub fn apply_renames(dir: &Path, renames: &[Rename]) -> Vec<String> {
     let mut errs = vec![];
     let mut staged = vec![];
     for (i, r) in renames.iter().enumerate() {
-        let tmp = dir.join(format!(".rusty-renaming-{}-{i}", std::process::id()));
+        // Visible and keeping the old name, so an interrupted rename is easy to spot and undo.
+        let tmp = dir.join(format!("{}.rusty-renaming-{}-{i}", r.from, std::process::id()));
         match std::fs::rename(dir.join(&r.from), &tmp) {
             Ok(()) => staged.push((tmp, r)),
             Err(e) => errs.push(format!("Couldn't rename “{}”: {e}", r.from)),
@@ -370,9 +373,24 @@ mod tests {
         let selected: Vec<String> = ["IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg", "x.txt", "y.txt", "z.txt"].map(String::from).to_vec();
         let mut existing = selected.clone();
         existing.extend(["taken.jpg".to_string(), "other.txt".to_string()]);
-        let r = check_renames(reply, &selected, &existing);
+        let files: HashSet<String> = selected.iter().cloned().collect();
+        let r = check_renames(reply, &selected, &existing, &files);
         let got: Vec<(&str, &str)> = r.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
         assert_eq!(got, vec![("IMG_1.jpg", "2026-01-02 Beach.jpg"), ("x.txt", "y.txt"), ("y.txt", "x.txt")]);
+    }
+
+    #[test]
+    fn extensions_only_return_to_ai_named_files_without_one() {
+        let rn = |from: &str, to: &str| RenameProposal { from: from.into(), to: to.into(), reason: String::new() };
+        let selected: Vec<String> = ["Trip v1.5", "a.JPG", "notes.txt", "c.png"].map(String::from).to_vec();
+        let files: HashSet<String> = ["a.JPG", "notes.txt", "c.png"].map(String::from).into();
+        let reply = RenameReply { renames: vec![rn("Trip v1.5", "Trip Photos"), rn("a.JPG", "b.jpeg"), rn("c.png", "Cat")] };
+        let got: Vec<String> = check_renames(reply, &selected, &selected, &files).into_iter().map(|r| r.to).collect();
+        assert_eq!(got, vec!["Trip Photos", "b.jpeg", "Cat.png"]);
+        // What the user typed is kept as typed.
+        let reply = RenameReply { renames: vec![rn("notes.txt", "notes.md"), rn("c.png", "Cat")] };
+        let got: Vec<String> = check_renames(reply, &selected, &selected, &HashSet::new()).into_iter().map(|r| r.to).collect();
+        assert_eq!(got, vec!["notes.md", "Cat"]);
     }
 
     #[test]

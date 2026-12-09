@@ -22,6 +22,10 @@ impl Win {
         let dialog = SettingsDialog::build(&d);
         dialog.connect();
         dialog.find_installed();
+        // The window owns the dialog's state: its widgets' handlers only hold
+        // it weakly, so it's freed once the window closes.
+        let owner = RefCell::new(Some(dialog));
+        d.window.connect_destroy(move |_| drop(owner.take()));
         d.present();
     }
 }
@@ -121,18 +125,26 @@ impl SettingsDialog {
         })
     }
 
+    /// Hook up the widgets. Each handler holds the dialog weakly: a strong
+    /// reference from a widget the dialog owns would keep both alive forever.
     fn connect(self: &Rc<Self>) {
-        let s = self.clone();
+        let w = Rc::downgrade(self);
         self.provider.connect_selected_notify(move |dd| {
+            let Some(s) = w.upgrade() else { return };
             let id = s.ids[dd.selected() as usize].clone();
             update_ai(|ai| ai.provider = id);
             s.test_result.set_text("");
             s.load_models();
         });
-        let s = self.clone();
-        self.model.connect_changed(move |e| s.save_model(&e.text()));
-        let s = self.clone();
+        let w = Rc::downgrade(self);
+        self.model.connect_changed(move |e| {
+            if let Some(s) = w.upgrade() {
+                s.save_model(&e.text());
+            }
+        });
+        let w = Rc::downgrade(self);
         self.pick.connect_selected_item_notify(move |dd| {
+            let Some(s) = w.upgrade() else { return };
             if s.filling.get() {
                 return;
             }
@@ -140,8 +152,12 @@ impl SettingsDialog {
                 s.model.set_text(&item.string());
             }
         });
-        let s = self.clone();
-        self.test.connect_clicked(move |b| s.run_test(b));
+        let w = Rc::downgrade(self);
+        self.test.connect_clicked(move |b| {
+            if let Some(s) = w.upgrade() {
+                s.run_test(b);
+            }
+        });
     }
 
     /// Which CLI is picked ("auto" resolves to the first installed one).
