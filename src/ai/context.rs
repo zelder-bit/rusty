@@ -94,6 +94,9 @@ pub fn snippets(dir: &Path, entries: &[Entry]) -> String {
         if files >= SNIPPET_FILES || out.len() >= SNIPPET_BUDGET {
             break;
         }
+        if looks_secret(&e.name) {
+            continue;
+        }
         let Some(text) = text_start(&dir.join(&e.name)) else { continue };
         if text.trim().is_empty() {
             continue;
@@ -102,6 +105,19 @@ pub fn snippets(dir: &Path, entries: &[Entry]) -> String {
         files += 1;
     }
     out
+}
+
+/// Files whose contents are never sent: hidden files, keys, credentials.
+pub fn looks_secret(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.starts_with('.')
+        || n.starts_with("id_rsa")
+        || n.starts_with("id_ed25519")
+        || n.starts_with("id_ecdsa")
+        || [".pem", ".key", ".p12", ".pfx", ".kdbx", ".gpg", ".asc", ".ovpn"].iter().any(|e| n.ends_with(e))
+        || ["secret", "credential", "password", "passwd", "token", "apikey", "api_key", "api-key", "private", "wallet", ".env", "keystore"]
+            .iter()
+            .any(|w| n.contains(w))
 }
 
 /// The first `SNIPPET_CHARS` characters of a file, if it looks like text.
@@ -145,4 +161,19 @@ pub fn today() -> String {
         .and_then(|d| d.format("%Y-%m-%d (%A)").ok())
         .map(|s| s.to_string())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_files_are_never_excerpted() {
+        for n in [".env", ".env.local", "credentials.json", "secrets.yaml", "id_rsa", "server.key", "cert.pem", "my-Passwords.txt", "prod.env", "github_token.txt"] {
+            assert!(looks_secret(n), "{n}");
+        }
+        for n in ["README.md", "notes.txt", "Cargo.toml", "invoice.csv"] {
+            assert!(!looks_secret(n), "{n}");
+        }
+    }
 }

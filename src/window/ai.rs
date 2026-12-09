@@ -315,7 +315,8 @@ impl Win {
                     names.iter().take(context::MAX_ENTRIES).filter_map(|n| context::Entry::read(&dir2.join(n))).collect();
                 let prompt = plan::rename_prompt(&folder, &context::listing(&entries, names.len()), &context::snippets(&dir2, &entries), &wish);
                 let reply = ai::ask_typed::<plan::RenameReply>(p, &prompt, &plan::rename_schema())?;
-                Ok((plan::check_renames(reply, &names, &existing), names, existing))
+                let files: std::collections::HashSet<String> = entries.iter().filter(|e| !e.is_dir).map(|e| e.name.clone()).collect();
+                Ok((plan::check_renames(reply, &names, &existing, &files), names, existing))
             },
             move |s, (renames, names, existing)| s.preview_renames(dir, renames, names, existing),
         );
@@ -352,7 +353,7 @@ impl Win {
                     .collect(),
             };
             let wanted = reply.renames.len();
-            let chosen = plan::check_renames(reply, &names, &existing);
+            let chosen = plan::check_renames(reply, &names, &existing, &Default::default());
             let Some(s) = w.upgrade() else { return };
             if chosen.len() < wanted {
                 s.show_banner("Some new names clash or aren't valid file names; fix or untick them", true);
