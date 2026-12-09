@@ -404,13 +404,13 @@ impl Win {
                 ),
                 Check::Failed(why) => return s.show_banner(&format!("Couldn't check for updates: {why}"), true),
             };
-            s.banner_revealer.set_reveal_child(false);
+            s.hide_banner();
             dialog::show(&s.window, DialogSpec { title: &title, body: Some(&body), show_cancel: false, ..Default::default() }, |_| {});
         });
     }
 
     fn offer_update(self: &Rc<Self>, rel: updates::Release) {
-        self.banner_revealer.set_reveal_child(false);
+        self.hide_banner();
         let current = env!("CARGO_PKG_VERSION");
         let how = if rel.binary.is_some() {
             "Rusty will download it and install it over this copy."
@@ -452,7 +452,7 @@ impl Win {
             let exe = match result {
                 Ok(exe) => exe,
                 Err(why) => {
-                    s.banner_revealer.set_reveal_child(false);
+                    s.hide_banner();
                     let body = format!("{why}\n\nYou can also get it from {}", updates::RELEASES_URL);
                     dialog::show(
                         &s.window,
@@ -462,7 +462,7 @@ impl Win {
                     return;
                 }
             };
-            s.banner_revealer.set_reveal_child(false);
+            s.hide_banner();
             let app = s.window.application();
             dialog::show(
                 &s.window,

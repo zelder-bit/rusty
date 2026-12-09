@@ -162,7 +162,7 @@ impl Win {
             let Some(s) = w.upgrade() else { return };
             match res {
                 Ok(v) => {
-                    s.banner_revealer.set_reveal_child(false);
+                    s.hide_banner();
                     done(&s, v);
                 }
                 Err(e) => s.show_banner(&e, true),

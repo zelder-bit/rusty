@@ -1,0 +1,254 @@
+//! Building the window's widgets.
+
+use super::{State, Win, chats, menus, personalize, views};
+use crate::fileops::FileItem;
+use crate::settings::{SortKey, View};
+use crate::shared;
+
+use gtk::{gio, glib, pango, prelude::*};
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+
+/// The views' models and widgets, built by `file_views`.
+struct FileViews {
+    store: gio::ListStore,
+    filter: gtk::CustomFilter,
+    selection: gtk::MultiSelection,
+    grid: gtk::GridView,
+    details: gtk::ColumnView,
+    sort_cols: Vec<(SortKey, gtk::ColumnViewColumn)>,
+    sort_probe: Rc<Cell<Option<SortKey>>>,
+    view_stack: gtk::Stack,
+    empty: gtk::Label,
+    ctx_popover: gtk::PopoverMenu,
+}
+
+impl Win {
+    pub(super) fn build(app: &gtk::Application, window: gtk::ApplicationWindow, weak: &Weak<Win>, folder: gio::File) -> Self {
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let (persona, btn_tiles, btn_list, btn_search) = header_bar(&window, &root);
+
+        // ---------------- body: pane | main
+        let body = gtk::Box::builder().vexpand(true).build();
+        root.append(&body);
+        window.set_child(Some(&root));
+
+        let pane_scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .width_request(220)
+            .hexpand(false)
+            .build();
+        pane_scroll.add_css_class("pane");
+        let pane = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        pane_scroll.set_child(Some(&pane));
+        body.append(&pane_scroll);
+
+        let main = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+        main.add_css_class("main");
+        // The recent chats panel floats over the left edge of the main area,
+        // right beside the pane.
+        let overlay = gtk::Overlay::builder().hexpand(true).child(&main).build();
+        let (chats_revealer, chats_list) = chats::build_panel(weak);
+        overlay.add_overlay(&chats_revealer);
+        body.append(&overlay);
+
+        let heading = gtk::Label::builder().xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
+        heading.add_css_class("heading");
+        main.append(&heading);
+
+        let crumb_stack = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
+        crumb_stack.add_css_class("crumbs");
+        let crumbs = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let crumb_scroll = gtk::ScrolledWindow::builder()
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .child(&crumbs)
+            .build();
+        crumb_stack.add_named(&crumb_scroll, Some("crumbs"));
+        let loc_entry = gtk::Entry::builder()
+            .placeholder_text("Type a location, e.g. ~/Documents or smb://server/share")
+            .build();
+        crumb_stack.add_named(&loc_entry, Some("entry"));
+        main.append(&crumb_stack);
+
+        let search_revealer = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideDown).build();
+        let sbox = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        sbox.add_css_class("searchbar");
+        let search = gtk::SearchEntry::builder().hexpand(true).placeholder_text("Filter this folder").build();
+        search.set_key_capture_widget(Some(&window));
+        sbox.append(&search);
+        search_revealer.set_child(Some(&sbox));
+        main.append(&search_revealer);
+
+        let fv = file_views(&main, weak);
+        let (banner_revealer, banner, status, free) = status_area(&main);
+
+        let win = Win {
+            window,
+            app: app.clone(),
+            cur: RefCell::new(folder),
+            heading,
+            crumbs,
+            crumb_stack,
+            loc_entry,
+            search_revealer,
+            search,
+            btn_search,
+            btn_tiles,
+            btn_list,
+            store: fv.store,
+            filter: fv.filter,
+            selection: fv.selection,
+            grid: fv.grid,
+            details: fv.details,
+            sort_cols: fv.sort_cols,
+            syncing_header: Cell::new(false),
+            sort_probe: fv.sort_probe,
+            view_stack: fv.view_stack,
+            empty: fv.empty,
+            ctx_popover: fv.ctx_popover,
+            banner_revealer,
+            banner,
+            status,
+            free,
+            pane,
+            chats_revealer,
+            chats_list,
+            swatches: RefCell::new(vec![]),
+            volume_monitor: gio::VolumeMonitor::get(),
+            banner_gen: Rc::new(Cell::new(0)),
+            cells: views::Cells::default(),
+            st: RefCell::new(State::default()),
+        };
+        persona.set_popover(Some(&win.personalize_popover(weak)));
+        win
+    }
+}
+
+/// The header bar (inside `root` with a system titlebar, else as the titlebar).
+/// Returns the personalize button and the tiles, details and search toggles.
+fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> (gtk::MenuButton, gtk::ToggleButton, gtk::ToggleButton, gtk::ToggleButton) {
+    let hb = gtk::HeaderBar::new();
+    hb.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
+    if shared().settings.borrow().system_titlebar {
+        // Let xfwm4 draw the frame so it matches the XFCE window theme;
+        // the bar becomes a plain toolbar inside the window.
+        hb.set_show_title_buttons(false);
+        root.append(&hb);
+    } else {
+        window.set_titlebar(Some(&hb));
+    }
+    for (icon, tip, action) in [
+        ("go-previous-symbolic", "Back (Alt+Left)", "win.back"),
+        ("go-next-symbolic", "Forward (Alt+Right)", "win.forward"),
+        ("go-up-symbolic", "Up (Alt+Up)", "win.up"),
+    ] {
+        let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(action).valign(gtk::Align::Center).build();
+        b.add_css_class("nav");
+        if action == "win.up" {
+            b.add_css_class("up");
+        }
+        hb.pack_start(&b);
+    }
+
+    let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").build();
+    more.set_menu_model(Some(&menus::main_menu()));
+    hb.pack_end(&more);
+
+    let persona = gtk::MenuButton::builder().tooltip_text("Personalize").build();
+    persona.set_child(Some(&personalize::glyph()));
+    hb.pack_end(&persona);
+
+    let btn_list = gtk::ToggleButton::builder().icon_name("view-list-symbolic").tooltip_text("Details (Ctrl+2)").build();
+    let btn_tiles = gtk::ToggleButton::builder().icon_name("view-grid-symbolic").tooltip_text("Tiles (Ctrl+1)").build();
+    btn_list.set_group(Some(&btn_tiles));
+    hb.pack_end(&btn_list);
+    hb.pack_end(&btn_tiles);
+    let btn_search = gtk::ToggleButton::builder().icon_name("system-search-symbolic").tooltip_text("Search (Ctrl+F)").build();
+    hb.pack_end(&btn_search);
+
+    (persona, btn_tiles, btn_list, btn_search)
+}
+
+/// The folder's models, the tiles and details views and the right-click menu,
+/// added to `main`.
+fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
+    // ---------------- models
+    let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let filter = {
+        let weak = weak.clone();
+        gtk::CustomFilter::new(move |obj| {
+            let Some(it) = obj.downcast_ref::<glib::BoxedAnyObject>() else { return false };
+            let it = it.borrow::<FileItem>();
+            if it.hidden && !shared().settings.borrow().show_hidden {
+                return false;
+            }
+            let Some(s) = weak.upgrade() else { return true };
+            let q = s.search.text().trim().to_lowercase();
+            q.is_empty() || it.display.to_lowercase().contains(&q)
+        })
+    };
+    let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
+    let selection = gtk::MultiSelection::new(Some(filtered));
+
+    // ---------------- views
+    let grid = gtk::GridView::builder()
+        .model(&selection)
+        .factory(&views::tile_factory(weak))
+        .max_columns(40)
+        .enable_rubberband(true)
+        .build();
+    grid.add_css_class("tiles");
+    let grid_scroll = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&grid)
+        .build();
+
+    let details = gtk::ColumnView::builder().model(&selection).enable_rubberband(true).build();
+    details.add_css_class("details");
+    let sort_probe = Rc::new(Cell::new(None));
+    let sort_cols = views::add_detail_columns(&details, weak, &sort_probe);
+    let list_scroll = gtk::ScrolledWindow::builder()
+        .vexpand(true)
+        .margin_start(18)
+        .margin_end(18)
+        .child(&details)
+        .build();
+
+    let empty = gtk::Label::new(Some("This folder is empty"));
+    empty.add_css_class("empty-label");
+
+    let view_stack = gtk::Stack::builder().vexpand(true).transition_type(gtk::StackTransitionType::Crossfade).build();
+    view_stack.add_css_class("view");
+    view_stack.add_named(&grid_scroll, Some(View::Tiles.page()));
+    view_stack.add_named(&list_scroll, Some(View::List.page()));
+    view_stack.add_named(&empty, Some("empty"));
+    main.append(&view_stack);
+
+    let ctx_popover = gtk::PopoverMenu::from_model(None::<&gio::MenuModel>);
+    ctx_popover.set_has_arrow(false);
+    ctx_popover.set_halign(gtk::Align::Start);
+    ctx_popover.set_parent(&view_stack);
+
+    FileViews { store, filter, selection, grid, details, sort_cols, sort_probe, view_stack, empty, ctx_popover }
+}
+
+/// The banner and the status bar, added to the bottom of `main`.
+fn status_area(main: &gtk::Box) -> (gtk::Revealer, gtk::Label, gtk::Label, gtk::Label) {
+    let banner_revealer = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideUp).build();
+    let banner = gtk::Label::builder().xalign(0.0).wrap(true).build();
+    banner.add_css_class("banner");
+    banner_revealer.set_child(Some(&banner));
+    main.append(&banner_revealer);
+
+    let sb = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    sb.add_css_class("statusbar");
+    let status = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+    let free = gtk::Label::builder().xalign(1.0).build();
+    sb.append(&status);
+    sb.append(&free);
+    main.append(&sb);
+
+    (banner_revealer, banner, status, free)
+}
