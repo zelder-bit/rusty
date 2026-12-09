@@ -10,6 +10,7 @@
 //! `menus`, `actions`, `clipboard` and `ai`.
 
 mod actions;
+mod app_actions;
 mod ai;
 mod banner;
 mod chats;
@@ -21,6 +22,7 @@ mod navigation;
 mod pane;
 mod personalize;
 mod signals;
+mod updates;
 mod views;
 
 use crate::fileops::{self, FileItem};
@@ -32,7 +34,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
-pub use actions::register_app_actions;
+pub use app_actions::register_app_actions;
 
 /// Which items to select once a folder (re)loads.
 pub enum Select {
@@ -236,17 +238,5 @@ impl Win {
             }
             s.load(select);
         });
-    }
-
-    /// The once-a-day check when Rusty starts, if it's turned on.
-    pub fn auto_check_updates(self: &Rc<Self>) {
-        let due = {
-            let sh = shared();
-            let s = sh.settings.borrow();
-            s.auto_update_check && crate::updates::now_secs() - s.last_update_check >= crate::updates::AUTO_CHECK_SECS
-        };
-        if due && crate::updates::installed_at().is_some() {
-            self.check_updates(false);
-        }
     }
 }

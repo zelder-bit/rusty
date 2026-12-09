@@ -1,7 +1,7 @@
 //! Loading a folder and showing its items: sorting, the sort header,
 //! the filter, the empty page and the status bar.
 
-use super::{Select, Win, actions, item_of, plural};
+use super::{Select, Win, app_actions, item_of, plural};
 use crate::fileops::{self, FileItem};
 use crate::settings::SortKey;
 use crate::shared;
@@ -162,7 +162,7 @@ impl Win {
                 s.sync_sort_header();
                 return;
             };
-            actions::sort_by(&s.app, key);
+            app_actions::sort_by(&s.app, key);
         });
     }
 
