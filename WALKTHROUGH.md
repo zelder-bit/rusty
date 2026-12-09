@@ -2608,6 +2608,7 @@ Rusty can ask an AI about your files. It doesn't contain an AI or ask for an API
 | Summarize Folder, Explain Folder | **Ask AI** in the header bar, or right-click a folder or empty space | the AI reads a listing and the start of small text files, and the answer opens in a dialog |
 | Tidy Up Folder… | same | the AI proposes moving loose items into subfolders; you tick which moves to do |
 | Smart Rename… | right-click files; **Smart Rename All Files…** in **Ask AI** | the AI proposes new names; you can untick or edit each one |
+| Smart drop | drag files over the window: a small **Smart drop** corner appears bottom right; or **Find a Home for It…** on selected files | the AI picks a folder under your home for each item and says why; you confirm or correct each pick, and Rusty remembers your choices (`ai/placement.rs`, `window/smart_drop.rs`) |
 | Search with AI… | **Ask AI**, the ☰ menu, or **Ask AI** next to the filter box (Ctrl+Enter) | find files under this folder by description (see [§21](#21-aisearchrs-wordsrs-and-aiembed-search-with-ai)) |
 | AI Settings… | ☰ menu | pick the tool and model, test it, set up the built-in search |
 

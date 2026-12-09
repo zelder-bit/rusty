@@ -1,6 +1,6 @@
 //! Building the window's widgets.
 
-use super::{State, Win, ai, chats, menus, personalize, views};
+use super::{State, Win, ai, chats, menus, personalize, smart_drop, views};
 use crate::fileops::FileItem;
 use crate::settings::{SortKey, View};
 use crate::shared;
@@ -68,6 +68,8 @@ impl Win {
         let overlay = gtk::Overlay::builder().hexpand(true).child(&main).build();
         let (chats_revealer, chats_list) = chats::build_panel(weak);
         overlay.add_overlay(&chats_revealer);
+        let smart_zone = smart_drop::build_zone();
+        overlay.add_overlay(&smart_zone);
         body.append(&overlay);
 
         let heading = gtk::Label::builder().xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
@@ -134,6 +136,7 @@ impl Win {
             pane,
             chats_revealer,
             chats_list,
+            smart_zone,
             swatches: RefCell::new(vec![]),
             volume_monitor: gio::VolumeMonitor::get(),
             banner_gen: Rc::new(Cell::new(0)),

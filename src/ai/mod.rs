@@ -17,6 +17,7 @@
 pub mod cli;
 pub mod context;
 pub mod embed;
+pub mod placement;
 pub mod plan;
 pub mod search;
 pub mod words;

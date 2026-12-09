@@ -263,3 +263,19 @@ window.rusty button.chat-resume {
 window.rusty button.chat-resume:hover { background-color: #c8c8c8; }
 window.rusty button.chat-file:hover { background-color: transparent; text-decoration: underline; }
 window.rusty .chat-tag, window.rusty button.chat-more { color: @retro_navy; border-color: @retro_navy; }
+
+/* Smart drop: a raised grey button-block with a navy glyph; pressed in while hovered */
+window.rusty .smart-drop {
+  background-color: @retro_face; background-image: none;
+  border: none; border-radius: 0;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+  color: #000000;
+}
+window.rusty .smart-drop .smart-drop-glyph { color: @retro_navy; }
+window.rusty .smart-drop .smart-drop-hint { color: #404040; }
+window.rusty .smart-drop:drop(active) {
+  background-color: @retro_navy; color: #ffffff;
+  box-shadow: inset 1px 1px #000000, inset -1px -1px #ffffff, inset 2px 2px @retro_shadow, inset -2px -2px @retro_light;
+}
+window.rusty .smart-drop:drop(active) .smart-drop-glyph,
+window.rusty .smart-drop:drop(active) .smart-drop-hint { color: #ffffff; }

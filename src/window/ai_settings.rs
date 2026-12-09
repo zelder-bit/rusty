@@ -3,7 +3,7 @@
 
 use super::Win;
 use crate::ai::embed::install;
-use crate::ai::{self, cli};
+use crate::ai::{self, cli, placement};
 use crate::net::Progress;
 use crate::dialog::ScrollDialog;
 use crate::settings::{AiSettings, SearchMode};
@@ -109,12 +109,14 @@ impl SettingsDialog {
         bx.append(&test_row);
 
         let search = SearchSection::build(&bx);
+        smart_drop_section(&bx);
 
         let note = gtk::Label::builder()
             .label(
                 "What's sent to the AI tool: for Summarize, Explain and Tidy Up, the folder's file names, types, \
                  sizes and dates plus the first few hundred characters of small text files; for Smart Rename, the \
-                 same for the chosen files; for Search with the AI tool, only your words (the built-in search \
+                 same for the chosen files; for Smart drop, the dropped items' names, types, sizes, dates and text \
+                 excerpts, plus the names of your folders and a few names in each; for Search with the AI tool, only your words (the built-in search \
                  sends nothing). Claude Code: on Pro/Max plans these requests use the separate Agent SDK credit, \
                  then API rates.",
             )
@@ -424,6 +426,37 @@ impl SearchSection {
 }
 
 /// Change the AI settings and save them.
+/// Smart drop's memory of where the user filed things, with a way to forget it.
+fn smart_drop_section(bx: &gtk::Box) {
+    bx.append(&gtk::Label::builder().label("Smart drop").xalign(0.0).margin_top(14).build());
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let status = gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build();
+    status.add_css_class("dialog-body");
+    let forget = gtk::Button::builder().label("Forget").valign(gtk::Align::Center).build();
+    let show = |status: &gtk::Label, forget: &gtk::Button| {
+        let n = placement::Memory::load().choices.len();
+        forget.set_sensitive(n > 0);
+        status.set_text(&match n {
+            0 => "Drag files onto the Smart drop corner to have your AI suggest where they belong. \
+                  Rusty learns from the choices you confirm."
+                .to_string(),
+            n => format!("Rusty has learned from {} you confirmed, and shows the AI the latest ones.", super::plural(n, "choice")),
+        });
+    };
+    show(&status, &forget);
+    let st = status.downgrade();
+    forget.connect_clicked(move |b| {
+        let Some(st) = st.upgrade() else { return };
+        match placement::Memory::clear() {
+            Ok(()) => show(&st, b),
+            Err(e) => st.set_text(&format!("Couldn't forget: {e}")),
+        }
+    });
+    row.append(&status);
+    row.append(&forget);
+    bx.append(&row);
+}
+
 fn update_ai(change: impl FnOnce(&mut AiSettings)) {
     let sh = shared();
     change(&mut sh.settings.borrow_mut().ai);

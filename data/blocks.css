@@ -187,3 +187,19 @@ button.chat-resume {
 .chat-tag { color: #e8d9b4; border-color: #e8d9b4; }
 button.chat-more { color: #e8d9b4; }
 .chats-panel .dim { color: #cdbd98; }
+
+/* Smart drop: a plank block that lights up like an ore when something's over it */
+.smart-drop {
+  background-color: #6b4a2b;
+  background-image: linear-gradient(rgba(20,12,6,0.25), rgba(20,12,6,0.25)), url("file://@@tex@@/planks.png");
+  border: 3px solid #121010;
+  box-shadow: inset 3px 3px @block_hi, inset -3px -3px @block_lo, 4px 4px 0 rgba(0,0,0,0.4);
+  color: #f3ead8;
+  text-shadow: 2px 2px rgba(0,0,0,0.6);
+}
+.smart-drop .smart-drop-hint { color: #e8d9b4; }
+.smart-drop:drop(active) {
+  background-color: @rusty_accent;
+  background-image: url("file://@@tex@@/speckle.png");
+  border: 3px solid #121010;
+}
