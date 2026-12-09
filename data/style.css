@@ -318,3 +318,7 @@ button.chat-more {
   color: @rusty_accent; font-size: 11.5px; font-weight: 600;
 }
 button.chat-more:hover { text-decoration: underline; }
+
+/* Reload / New Folder / Terminal / Ask AI, beside the navigation buttons */
+window.rusty headerbar .header-tools { margin-left: 10px; }
+window.rusty headerbar .ask-ai button { padding: 0 10px; }

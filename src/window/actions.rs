@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-const SHORTCUTS: &str = "Enter  open    ·    Backspace / Alt+Up  parent folder\n\
+const SHORTCUTS: &str = "Enter  open    ·    Backspace / Alt+Up  parent folder    ·    Alt+Home  home folder\n\
 Alt+Left / Alt+Right  back / forward (mouse side buttons too)\n\
 Ctrl+L  type a location    ·    Ctrl+F or just start typing  filter\n\
 Ctrl+Enter in the filter  search with AI\n\
@@ -63,6 +63,7 @@ impl Win {
         self.add_act("back", |s| s.go_back());
         self.add_act("forward", |s| s.go_forward());
         self.add_act("up", |s| s.go_up());
+        self.add_act("home", |s| s.navigate(gio::File::for_path(glib::home_dir()), true, Select::none()));
         self.add_act("reload", |s| s.load(Select::Keep));
         self.add_act("close", |s| s.window.close());
         self.add_act("location", |s| {

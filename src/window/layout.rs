@@ -1,6 +1,6 @@
 //! Building the window's widgets.
 
-use super::{State, Win, chats, menus, personalize, views};
+use super::{State, Win, ai, chats, menus, personalize, views};
 use crate::fileops::FileItem;
 use crate::settings::{SortKey, View};
 use crate::shared;
@@ -157,6 +157,7 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons
         ("go-previous-symbolic", "Back (Alt+Left)", "win.back"),
         ("go-next-symbolic", "Forward (Alt+Right)", "win.forward"),
         ("go-up-symbolic", "Up (Alt+Up)", "win.up"),
+        ("go-home-symbolic", "Home (Alt+Home)", "win.home"),
     ] {
         let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(action).valign(gtk::Align::Center).build();
         b.add_css_class("nav");
@@ -165,6 +166,27 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons
         }
         hb.pack_start(&b);
     }
+
+    // Everyday folder commands, right beside the navigation buttons.
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    tools.add_css_class("header-tools");
+    for (icon, tip, action) in [
+        ("view-refresh-symbolic", "Reload (F5)", "win.reload"),
+        ("folder-new-symbolic", "New Folder (Ctrl+Shift+N)", "win.new-folder"),
+        ("utilities-terminal-symbolic", "Open Terminal Here (F4)", "win.open-terminal"),
+    ] {
+        let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(action).valign(gtk::Align::Center).build();
+        tools.append(&b);
+    }
+    let ask = gtk::MenuButton::builder()
+        .label("Ask AI")
+        .tooltip_text("Summarize, explain, tidy up, rename or search this folder with AI")
+        .valign(gtk::Align::Center)
+        .menu_model(&ai::ask_menu(false, true))
+        .build();
+    ask.add_css_class("ask-ai");
+    tools.append(&ask);
+    hb.pack_start(&tools);
 
     let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").build();
     more.set_menu_model(Some(&menus::main_menu()));

@@ -15,7 +15,8 @@ Bold headings, square coloured tiles, one accent colour, no gradients or rounded
 
 - **Tile view** (coloured by file type, image thumbnails) and **details view** (name, date, type, size)
 - **Navigation pane**: Home, your XDG folders, Trash, pinned folders (shared with Thunar's bookmarks), drives with mount/eject
-- Back / forward / up (also mouse side buttons), clickable breadcrumbs, typed locations (`Ctrl+L`, `~/…`, `smb://…`, `sftp://…`)
+- Back / forward / up / home (also mouse side buttons), clickable breadcrumbs, typed locations (`Ctrl+L`, `~/…`, `smb://…`, `sftp://…`)
+- Toolbar buttons beside them for reload, new folder, terminal here and an *Ask AI* menu
 - **Filter as you type** in the current folder
 - **File operations**: open, open with, new folder, rename, cut/copy/paste (clipboard compatible with Thunar), drag and drop, move to Trash, restore, delete, empty Trash, open terminal here, copy path
 - **Compress** to .zip or .tar.gz and **Extract Here** for .zip, .tar, .tar.gz (built in, no extra tools needed)
@@ -83,6 +84,7 @@ Rusty checks GitHub for a new release once a day when it starts, and offers to i
 | Enter / double-click | Open |
 | Backspace, Alt+Up | Parent folder |
 | Alt+Left / Alt+Right | Back / forward |
+| Alt+Home | Home folder |
 | Ctrl+L | Type a location |
 | Ctrl+F or just type | Filter |
 | Ctrl+Enter in the filter | Search with AI |
