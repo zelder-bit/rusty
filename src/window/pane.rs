@@ -9,6 +9,8 @@ enum PaneTarget {
     Folder { file: gio::File, pinned: bool },
     /// Mount a volume that isn't mounted yet, then open it.
     Volume(gio::Volume),
+    /// Show or hide the recent chats panel.
+    Chats,
 }
 
 struct PaneRow<'a> {
@@ -49,9 +51,15 @@ impl Win {
         let mut add = |row: PaneRow| {
             let file = match &row.target {
                 PaneTarget::Folder { file, .. } => Some(file.clone()),
-                PaneTarget::Volume(_) => None,
+                PaneTarget::Volume(_) | PaneTarget::Chats => None,
             };
-            buttons.push((self.pane_row(row), file));
+            let chats = matches!(row.target, PaneTarget::Chats);
+            let b = self.pane_row(row);
+            if chats {
+                self.st.borrow_mut().chats_button = Some(b.clone());
+            } else {
+                buttons.push((b, file));
+            }
         };
 
         // ---- Places
@@ -102,6 +110,18 @@ impl Win {
             }
         }
 
+        // ---- Agents: only once a coding agent has left sessions on disk
+        self.st.borrow_mut().chats_button = None;
+        if crate::chats::any_available() {
+            self.pane_section("AGENTS");
+            add(PaneRow {
+                label: "Recent chats",
+                icon: gio::ThemedIcon::from_names(&["chat-symbolic", "user-available-symbolic", "mail-message-new-symbolic"]).upcast(),
+                target: PaneTarget::Chats,
+                eject: None,
+            });
+        }
+
         // ---- Devices
         self.pane_section("DEVICES");
         let root = gio::File::for_path("/");
@@ -133,6 +153,7 @@ impl Win {
 
         self.st.borrow_mut().pane_buttons = buttons;
         self.mark_pane();
+        self.mark_chats_button();
     }
 
     /// Rebuild the pane in every window (after pinning or unpinning).
@@ -171,6 +192,14 @@ impl Win {
 
         let w = self.weak();
         match row.target {
+            PaneTarget::Chats => {
+                b.set_tooltip_text(Some("Files your coding agents touched lately (Ctrl+Shift+A)"));
+                b.connect_clicked(move |_| {
+                    if let Some(s) = w.upgrade() {
+                        s.toggle_chats();
+                    }
+                });
+            }
             PaneTarget::Volume(vol) => {
                 b.connect_clicked(move |_| {
                     if let Some(s) = w.upgrade() {

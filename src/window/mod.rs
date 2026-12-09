@@ -2,9 +2,11 @@
 //!
 //! The rest of the window lives in submodules, all as `impl Win` blocks:
 //! `views` (tiles, details list, thumbnails, drag source), `pane` (sidebar),
-//! `personalize` (accent/mode popover), `menus`, `actions` and `clipboard`.
+//! `personalize` (accent/mode popover), `chats` (the recent chats panel),
+//! `menus`, `actions` and `clipboard`.
 
 mod actions;
+mod chats;
 mod clipboard;
 mod menus;
 mod pane;
@@ -51,6 +53,10 @@ struct State {
     reload_src: Option<glib::SourceId>,
     thumbs: HashMap<String, Option<gdk::Texture>>,
     pane_buttons: Vec<(gtk::Button, Option<gio::File>)>,
+    /// The pane's "Recent chats" row, lit while the panel is open.
+    chats_button: Option<gtk::Button>,
+    /// Bumped on every chats refresh so a slower, older one is ignored.
+    chats_gen: u64,
 }
 
 pub struct Win {
@@ -85,6 +91,8 @@ pub struct Win {
     status: gtk::Label,
     free: gtk::Label,
     pane: gtk::Box,
+    chats_revealer: gtk::Revealer,
+    chats_list: gtk::Box,
     swatches: RefCell<Vec<(gtk::Button, crate::settings::Accent)>>,
     volume_monitor: gio::VolumeMonitor,
     banner_gen: Rc<Cell<u64>>,
@@ -205,7 +213,12 @@ impl Win {
 
         let main = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
         main.add_css_class("main");
-        body.append(&main);
+        // The recent chats panel floats over the left edge of the main area,
+        // right beside the pane.
+        let overlay = gtk::Overlay::builder().hexpand(true).child(&main).build();
+        let (chats_revealer, chats_list) = chats::build_panel(weak);
+        overlay.add_overlay(&chats_revealer);
+        body.append(&overlay);
 
         let heading = gtk::Label::builder().xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
         heading.add_css_class("heading");
@@ -337,6 +350,8 @@ impl Win {
             status,
             free,
             pane,
+            chats_revealer,
+            chats_list,
             swatches: RefCell::new(vec![]),
             volume_monitor: gio::VolumeMonitor::get(),
             banner_gen: Rc::new(Cell::new(0)),
@@ -486,6 +501,19 @@ impl Win {
             s.drop_files(list.files(), dest)
         }));
         self.view_stack.add_controller(drop);
+
+        // Escape closes the recent chats panel, wherever focus is.
+        let esc = gtk::EventControllerKey::new();
+        esc.connect_key_pressed(glib::clone!(#[strong] w, move |_, key, _, _| {
+            match w.upgrade() {
+                Some(s) if key == gdk::Key::Escape && s.chats_revealer.reveals_child() => {
+                    s.close_chats();
+                    glib::Propagation::Stop
+                }
+                _ => glib::Propagation::Proceed,
+            }
+        }));
+        self.window.add_controller(esc);
 
         // Mouse side buttons: back / forward.
         let mouse_nav = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
