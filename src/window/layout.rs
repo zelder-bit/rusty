@@ -9,6 +9,22 @@ use gtk::{gio, glib, pango, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+/// The header bar buttons the window keeps, built by `header_bar`.
+struct HeaderButtons {
+    persona: gtk::MenuButton,
+    btn_tiles: gtk::ToggleButton,
+    btn_list: gtk::ToggleButton,
+    btn_search: gtk::ToggleButton,
+}
+
+/// The banner and status bar labels, built by `status_area`.
+struct StatusArea {
+    banner_revealer: gtk::Revealer,
+    banner: gtk::Label,
+    status: gtk::Label,
+    free: gtk::Label,
+}
+
 /// The views' models and widgets, built by `file_views`.
 struct FileViews {
     store: gio::ListStore,
@@ -26,7 +42,7 @@ struct FileViews {
 impl Win {
     pub(super) fn build(app: &gtk::Application, window: gtk::ApplicationWindow, weak: &Weak<Win>, folder: gio::File) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let (persona, btn_tiles, btn_list, btn_search) = header_bar(&window, &root);
+        let hdr = header_bar(&window, &root);
 
         // ---------------- body: pane | main
         let body = gtk::Box::builder().vexpand(true).build();
@@ -81,7 +97,7 @@ impl Win {
         main.append(&search_revealer);
 
         let fv = file_views(&main, weak);
-        let (banner_revealer, banner, status, free) = status_area(&main);
+        let sa = status_area(&main);
 
         let win = Win {
             window,
@@ -93,9 +109,9 @@ impl Win {
             loc_entry,
             search_revealer,
             search,
-            btn_search,
-            btn_tiles,
-            btn_list,
+            btn_search: hdr.btn_search,
+            btn_tiles: hdr.btn_tiles,
+            btn_list: hdr.btn_list,
             store: fv.store,
             filter: fv.filter,
             selection: fv.selection,
@@ -107,10 +123,10 @@ impl Win {
             view_stack: fv.view_stack,
             empty: fv.empty,
             ctx_popover: fv.ctx_popover,
-            banner_revealer,
-            banner,
-            status,
-            free,
+            banner_revealer: sa.banner_revealer,
+            banner: sa.banner,
+            status: sa.status,
+            free: sa.free,
             pane,
             chats_revealer,
             chats_list,
@@ -120,14 +136,13 @@ impl Win {
             cells: views::Cells::default(),
             st: RefCell::new(State::default()),
         };
-        persona.set_popover(Some(&win.personalize_popover(weak)));
+        hdr.persona.set_popover(Some(&win.personalize_popover(weak)));
         win
     }
 }
 
 /// The header bar (inside `root` with a system titlebar, else as the titlebar).
-/// Returns the personalize button and the tiles, details and search toggles.
-fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> (gtk::MenuButton, gtk::ToggleButton, gtk::ToggleButton, gtk::ToggleButton) {
+fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons {
     let hb = gtk::HeaderBar::new();
     hb.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     if shared().settings.borrow().system_titlebar {
@@ -167,13 +182,12 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> (gtk::MenuBut
     let btn_search = gtk::ToggleButton::builder().icon_name("system-search-symbolic").tooltip_text("Search (Ctrl+F)").build();
     hb.pack_end(&btn_search);
 
-    (persona, btn_tiles, btn_list, btn_search)
+    HeaderButtons { persona, btn_tiles, btn_list, btn_search }
 }
 
 /// The folder's models, the tiles and details views and the right-click menu,
 /// added to `main`.
 fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
-    // ---------------- models
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let filter = {
         let weak = weak.clone();
@@ -191,7 +205,6 @@ fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
     let filtered = gtk::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
     let selection = gtk::MultiSelection::new(Some(filtered));
 
-    // ---------------- views
     let grid = gtk::GridView::builder()
         .model(&selection)
         .factory(&views::tile_factory(weak))
@@ -235,7 +248,7 @@ fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
 }
 
 /// The banner and the status bar, added to the bottom of `main`.
-fn status_area(main: &gtk::Box) -> (gtk::Revealer, gtk::Label, gtk::Label, gtk::Label) {
+fn status_area(main: &gtk::Box) -> StatusArea {
     let banner_revealer = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideUp).build();
     let banner = gtk::Label::builder().xalign(0.0).wrap(true).build();
     banner.add_css_class("banner");
@@ -250,5 +263,5 @@ fn status_area(main: &gtk::Box) -> (gtk::Revealer, gtk::Label, gtk::Label, gtk::
     sb.append(&free);
     main.append(&sb);
 
-    (banner_revealer, banner, status, free)
+    StatusArea { banner_revealer, banner, status, free }
 }
