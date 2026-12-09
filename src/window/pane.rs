@@ -248,13 +248,7 @@ impl Win {
             glib::idle_add_local_once(Win::rebuild_all_panes);
         }));
         pop.set_child(Some(&unpin));
-        pop.set_parent(b);
-        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        pop.connect_closed(|p| {
-            let p = p.clone();
-            glib::idle_add_local_once(move || p.unparent());
-        });
-        pop.popup();
+        popup_at(&pop, b, x, y);
     }
 
     pub(super) fn mark_pane(&self) {

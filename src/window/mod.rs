@@ -131,6 +131,17 @@ fn file_name(f: &gio::File) -> Option<String> {
     f.basename().map(|b| b.to_string_lossy().into_owned())
 }
 
+/// Show a context popover at (`x`, `y`) on `parent`, and unparent it once closed.
+fn popup_at(pop: &gtk::Popover, parent: &impl IsA<gtk::Widget>, x: f64, y: f64) {
+    pop.set_parent(parent);
+    pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
+
 /// Every open window.
 fn all_windows() -> Vec<Rc<Win>> {
     shared().windows.borrow().clone()

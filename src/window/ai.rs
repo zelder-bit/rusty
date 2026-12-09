@@ -760,7 +760,7 @@ fn update_count(ok: &gtk::Button, checks: &[gtk::CheckButton], verb: &'static st
 fn hit_row(c: &search::Candidate, root: &Path) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.add_css_class("ai-hit");
-    let ctype = if c.is_dir { "inode/directory".to_string() } else { gio::content_type_guess(Some(&c.path), None).0.to_string() };
+    let ctype = fileops::content_type_of(&c.path, c.is_dir);
     let icon = gtk::Image::from_gicon(&gio::content_type_get_symbolic_icon(&ctype));
     row.append(&icon);
     let text = gtk::Box::new(gtk::Orientation::Vertical, 0);

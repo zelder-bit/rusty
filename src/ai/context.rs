@@ -33,12 +33,8 @@ impl Entry {
         let name = path.file_name()?.to_string_lossy().into_owned();
         let meta = fs::metadata(path).ok()?;
         let is_dir = meta.is_dir();
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
-        let ctype = if is_dir { "inode/directory".to_string() } else { gio::content_type_guess(Some(path), None).0.to_string() };
+        let mtime = fileops::mtime_secs(&meta);
+        let ctype = fileops::content_type_of(path, is_dir);
         let children = is_dir.then(|| fs::read_dir(path).map(|r| r.count()).unwrap_or(0));
         Some(Entry { name, is_dir, size: if is_dir { 0 } else { meta.len() }, mtime, ctype, children })
     }
