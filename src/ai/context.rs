@@ -79,25 +79,32 @@ pub fn listing(entries: &[Entry], total: usize) -> String {
     s
 }
 
-/// The start of small text files among `entries` in `dir`.
+/// The start of small text files among `entries` in `dir`, READMEs first
+/// (they say the most about a folder).
 pub fn snippets(dir: &Path, entries: &[Entry]) -> String {
-    let mut out = String::new();
-    let mut files = 0;
-    // READMEs first: they say the most about a folder.
     let mut order: Vec<&Entry> = entries.iter().filter(|e| !e.is_dir && e.size > 0 && e.size < 5_000_000).collect();
     order.sort_by_key(|e| !e.name.to_lowercase().starts_with("readme"));
-    for e in order {
+    excerpts(order.iter().map(|e| dir.join(&e.name)))
+}
+
+/// The start of each text file in `paths`, within the excerpt budget,
+/// skipping anything that looks secret.
+pub fn excerpts(paths: impl IntoIterator<Item = PathBuf>) -> String {
+    let mut out = String::new();
+    let mut files = 0;
+    for path in paths {
         if files >= SNIPPET_FILES || out.len() >= SNIPPET_BUDGET {
             break;
         }
-        if looks_secret(&e.name) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if looks_secret(&name) || !path.is_file() {
             continue;
         }
-        let Some(text) = text_start(&dir.join(&e.name)) else { continue };
+        let Some(text) = text_start(&path) else { continue };
         if text.trim().is_empty() {
             continue;
         }
-        out.push_str(&format!("--- {} ---\n{}\n", e.name, text.trim_end()));
+        out.push_str(&format!("--- {name} ---\n{}\n", text.trim_end()));
         files += 1;
     }
     out

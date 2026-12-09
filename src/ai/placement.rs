@@ -12,7 +12,7 @@
 
 use super::context::{self, Entry};
 use super::plan::valid_name;
-use gtk::glib;
+use gtk::{gio, glib, prelude::FileExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
@@ -21,6 +21,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// Most folders offered to the AI (and in the preview's folder list).
 pub const MAX_FOLDERS: usize = 300;
+/// Of those, at most this many from the folders asked for first.
+const MAX_FIRST: usize = 100;
 /// How deep under the home folder to look.
 const MAX_DEPTH: usize = 4;
 /// Names shown per folder, as a hint of what it holds.
@@ -66,7 +68,7 @@ pub fn folders(home: &Path, first: &[PathBuf]) -> Vec<Folder> {
     let mut out: Vec<Folder> = vec![];
     let mut seen = HashSet::new();
     for p in first {
-        if out.len() < MAX_FOLDERS / 3 && p.starts_with(home) && p.is_dir() && !hidden_below(p, home) && seen.insert(p.clone()) {
+        if out.len() < MAX_FIRST && visible_in_home(p, home) && p.is_dir() && seen.insert(p.clone()) {
             out.push(read_folder(p));
         }
     }
@@ -97,10 +99,9 @@ pub fn folders(home: &Path, first: &[PathBuf]) -> Vec<Folder> {
     out
 }
 
-fn hidden_below(p: &Path, home: &Path) -> bool {
-    p.strip_prefix(home)
-        .map(|rel| rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')))
-        .unwrap_or(true)
+/// `p` is `home` or under it, with no hidden folder on the way.
+fn visible_in_home(p: &Path, home: &Path) -> bool {
+    p.strip_prefix(home).is_ok_and(|rel| !rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')))
 }
 
 fn read_folder(dir: &Path) -> Folder {
@@ -122,8 +123,9 @@ pub struct Choice {
     pub name: String,
     /// What it is, e.g. "PDF document".
     pub kind: String,
-    /// Where the AI suggested ("" if it had no suggestion).
-    pub suggested: PathBuf,
+    /// Where the AI suggested, if it had a suggestion.
+    #[serde(default)]
+    pub suggested: Option<PathBuf>,
     /// Where the user put it.
     pub chosen: PathBuf,
     /// Unix seconds.
@@ -131,8 +133,9 @@ pub struct Choice {
 }
 
 impl Choice {
+    /// The user put it somewhere other than the AI's suggestion.
     pub fn corrected(&self) -> bool {
-        self.suggested != self.chosen
+        self.suggested.as_ref().is_some_and(|s| *s != self.chosen)
     }
 }
 
@@ -192,12 +195,12 @@ impl Memory {
             .take(MEMORY_PROMPT)
             .map(|c| {
                 let to = label(&c.chosen, home);
-                if c.suggested.as_os_str().is_empty() {
-                    format!("- {} ({}): the user put it in {to}", c.name, c.kind)
-                } else if c.corrected() {
-                    format!("- {} ({}): suggested {}, but the user CORRECTED it to {to}", c.name, c.kind, label(&c.suggested, home))
-                } else {
-                    format!("- {} ({}): the user agreed with {to}", c.name, c.kind)
+                match &c.suggested {
+                    None => format!("- {} ({}): the user put it in {to}", c.name, c.kind),
+                    Some(s) if c.corrected() => {
+                        format!("- {} ({}): suggested {}, but the user CORRECTED it to {to}", c.name, c.kind, label(s, home))
+                    }
+                    Some(_) => format!("- {} ({}): the user agreed with {to}", c.name, c.kind),
                 }
             })
             .collect();
@@ -276,13 +279,19 @@ pub fn prompt(items: &[Entry], snippets: &str, folders: &[Folder], memory: &str,
     )
 }
 
-/// A checked suggestion: put `source` into `folder`.
+/// Where an item goes: an existing folder, or a new one made first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Destination {
+    pub folder: PathBuf,
+    /// The folder doesn't exist yet and will be created.
+    pub new: bool,
+}
+
+/// A checked suggestion, with the AI's reason for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placement {
-    pub folder: PathBuf,
+    pub to: Destination,
     pub reason: String,
-    /// The folder doesn't exist yet and will be created.
-    pub new_folder: bool,
 }
 
 /// The AI's suggestion for each of `items` (in order), where it's usable:
@@ -299,17 +308,36 @@ pub fn check(reply: Reply, items: &[PathBuf], home: &Path) -> Vec<Option<Placeme
         if folder.starts_with(&items[i]) {
             continue;
         }
-        let new_folder = !folder.is_dir();
-        if new_folder {
+        let new = !folder.is_dir();
+        if new {
             let parent_ok = folder.parent().is_some_and(Path::is_dir);
             let name_ok = folder.file_name().is_some_and(|n| valid_name(&n.to_string_lossy()));
             if !parent_ok || !name_ok || folder.symlink_metadata().is_ok() {
                 continue;
             }
         }
-        out[i] = Some(Placement { folder, reason: p.reason.trim().to_string(), new_folder });
+        out[i] = Some(Placement { to: Destination { folder, new }, reason: p.reason.trim().to_string() });
     }
     out
+}
+
+/// Put each item into its destination, making new folders first: a move on
+/// the same filesystem, a copy from another one. Never overwrites (a clash
+/// gets a " (2)" name). Returns error messages (empty: all done).
+pub fn apply(moves: &[(PathBuf, Destination)]) -> Vec<String> {
+    let mut errs = vec![];
+    for (item, to) in moves {
+        if to.new && !to.folder.is_dir() {
+            if let Err(e) = fs::create_dir(&to.folder) {
+                errs.push(format!("Couldn't create “{}”: {e}", to.folder.display()));
+                continue;
+            }
+        }
+        let (src, dest) = (gio::File::for_path(item), gio::File::for_path(&to.folder));
+        let mv = crate::fileops::same_filesystem(&src, &dest);
+        errs.extend(crate::fileops::paste(vec![src.uri().into()], dest.uri().into(), mv));
+    }
+    errs
 }
 
 /// A folder as the AI wrote it (`~/...` or a full path) to a clean path
@@ -326,10 +354,7 @@ fn resolve(text: &str, home: &Path) -> Option<PathBuf> {
     if !raw.is_absolute() || raw.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
         return None;
     }
-    if !raw.starts_with(home) || hidden_below(&raw, home) {
-        return None;
-    }
-    Some(raw)
+    visible_in_home(&raw, home).then_some(raw)
 }
 
 #[cfg(test)]
@@ -391,10 +416,11 @@ mod tests {
             ],
         };
         let got = check(reply, &items, &home);
-        assert_eq!(got[0], Some(Placement { folder: home.join("Documents/Taxes"), reason: "why".into(), new_folder: false }));
+        let to = |p: &str, new| Destination { folder: home.join(p), new };
+        assert_eq!(got[0], Some(Placement { to: to("Documents/Taxes", false), reason: "why".into() }));
         assert_eq!(got[1], None);
         assert_eq!(got[2], None);
-        assert_eq!(got[3].as_ref().map(|p| (p.folder.clone(), p.new_folder)), Some((home.join("Documents/Notes Archive"), true)));
+        assert_eq!(got[3].as_ref().map(|p| p.to.clone()), Some(to("Documents/Notes Archive", true)));
         assert_eq!(got[4], None);
         // A file in the way, outside home, hidden folders.
         for bad in ["~/Documents/notes", "/etc", "~/.ssh", "Documents"] {
@@ -405,12 +431,29 @@ mod tests {
     }
 
     #[test]
+    fn apply_makes_folders_and_never_overwrites() {
+        let dir = tmp("apply");
+        fs::create_dir_all(dir.join("Docs")).unwrap();
+        fs::write(dir.join("a.txt"), "new").unwrap();
+        fs::write(dir.join("b.txt"), "b").unwrap();
+        fs::write(dir.join("Docs/a.txt"), "old").unwrap();
+        let to = |p: &str, new| Destination { folder: dir.join(p), new };
+        let errs = apply(&[(dir.join("a.txt"), to("Docs", false)), (dir.join("b.txt"), to("New", true))]);
+        assert!(errs.is_empty(), "{errs:?}");
+        assert_eq!(fs::read_to_string(dir.join("Docs/a.txt")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(dir.join("Docs/a (2).txt")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(dir.join("New/b.txt")).unwrap(), "b");
+        assert!(!dir.join("a.txt").exists() && !dir.join("b.txt").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn memory_puts_corrections_first_and_stays_small() {
         let home = PathBuf::from("/home/u");
         let c = |name: &str, s: &str, ch: &str| Choice {
             name: name.into(),
             kind: "PDF document".into(),
-            suggested: PathBuf::from(s),
+            suggested: Some(PathBuf::from(s)),
             chosen: PathBuf::from(ch),
             time: 0,
         };

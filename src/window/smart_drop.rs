@@ -13,16 +13,21 @@ use crate::dialog::ScrollDialog;
 use crate::fileops;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+/// A dropped item and what the AI suggests for it.
+struct Dropped {
+    path: PathBuf,
+    /// What it is, e.g. "PDF document".
+    kind: String,
+    pick: Option<placement::Placement>,
+}
+
 /// What the AI said about the dropped items, ready for the preview.
 struct Suggestions {
-    items: Vec<PathBuf>,
-    /// What each item is, e.g. "PDF document" (for the memory).
-    kinds: Vec<String>,
-    picks: Vec<Option<placement::Placement>>,
+    items: Vec<Dropped>,
+    /// The folders it chose from, also offered for corrections.
     folders: Vec<placement::Folder>,
     /// Choices remembered so far.
     learned: usize,
@@ -122,17 +127,18 @@ impl Win {
                 let folders: Vec<placement::Folder> =
                     placement::folders(&home, &first).into_iter().filter(|f| !items.iter().any(|i| f.path.starts_with(i))).collect();
                 let entries: Vec<context::Entry> = items.iter().filter_map(|i| context::Entry::read(i)).collect();
-                let kinds = items
-                    .iter()
-                    .map(|i| {
-                        let e = entries.iter().find(|e| i.file_name().is_some_and(|n| n.to_string_lossy() == e.name));
-                        e.map(|e| fileops::describe_type(&e.ctype, e.is_dir)).unwrap_or_default()
-                    })
-                    .collect();
-                let prompt = placement::prompt(&entries, &excerpts(&items), &folders, &memory.prompt_block(&home), &home);
+                let prompt = placement::prompt(&entries, &context::excerpts(items.clone()), &folders, &memory.prompt_block(&home), &home);
                 let reply = ai::ask_typed::<placement::Reply>(p, &prompt, &placement::schema(), stop)?;
                 let picks = placement::check(reply, &items, &home);
-                Ok(Suggestions { items, kinds, picks, folders, learned: memory.choices.len() })
+                let items = items
+                    .into_iter()
+                    .zip(picks)
+                    .map(|(path, pick)| {
+                        let kind = fileops::describe_type(&fileops::content_type_of(&path, path.is_dir()), path.is_dir());
+                        Dropped { path, kind, pick }
+                    })
+                    .collect();
+                Ok(Suggestions { items, folders, learned: memory.choices.len() })
             },
             |s, sug| s.preview_placements(sug),
         );
@@ -151,14 +157,18 @@ impl Win {
         let d = ScrollDialog::new(&self.window, "Smart drop", &learned);
         d.window.add_css_class("smart-drop-dialog");
         let list = gtk::Box::new(gtk::Orientation::Vertical, 10);
-        let mut rows = vec![];
-        for ((item, pick), kind) in sug.items.iter().zip(&sug.picks).zip(&sug.kinds) {
-            let row = PickRow::new(item, kind, pick.as_ref(), &sug.folders, &home);
-            list.append(&row.widget);
-            rows.push(row);
-        }
+        let mut checks = vec![];
+        let rows: Vec<PickRow> = sug
+            .items
+            .into_iter()
+            .map(|item| {
+                let (widget, check, row) = PickRow::build(item, &sug.folders, &home);
+                list.append(&widget);
+                checks.push(check);
+                row
+            })
+            .collect();
         d.set_content(&list);
-        let checks: Vec<gtk::CheckButton> = rows.iter().map(|r| r.check.clone()).collect();
         let ticked = checks.iter().filter(|c| c.is_active()).count();
         let ok = d.add_ok(&format!("Move {}", plural(ticked, "item")));
         ok.set_sensitive(ticked > 0);
@@ -166,30 +176,29 @@ impl Win {
 
         let w = self.weak();
         let win = d.window.downgrade();
-        let rows: Vec<WeakPickRow> = rows.iter().map(PickRow::downgrade).collect();
-        let (items, kinds) = (sug.items, sug.kinds);
         ok.connect_clicked(move |_| {
-            let mut moves = vec![];
-            let mut choices = vec![];
             let now = glib::DateTime::now_utc().map(|t| t.to_unix()).unwrap_or(0);
-            for ((row, item), kind) in rows.iter().zip(&items).zip(&kinds) {
-                let Some((dest, new_folder, suggested)) = row.chosen() else { continue };
-                let name = item.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                choices.push(placement::Choice { name, kind: kind.clone(), suggested, chosen: dest.clone(), time: now });
-                moves.push((item.clone(), dest, new_folder));
-            }
+            let (moves, choices): (Vec<_>, Vec<_>) = rows
+                .iter()
+                .filter_map(|r| {
+                    let to = r.chosen()?;
+                    let it = &r.item;
+                    let name = it.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    let suggested = it.pick.as_ref().map(|p| p.to.folder.clone());
+                    let choice = placement::Choice { name, kind: it.kind.clone(), suggested, chosen: to.folder.clone(), time: now };
+                    Some(((it.path.clone(), to), choice))
+                })
+                .unzip();
             if let Some(win) = win.upgrade() {
                 win.destroy();
             }
             let Some(s) = w.upgrade() else { return };
-            if moves.is_empty() {
-                return;
-            }
             let msg = match moves.as_slice() {
-                [(item, dest, _)] => format!(
-                    "Moved “{}” to {}",
+                [] => return,
+                [(item, to)] => format!(
+                    "Filed “{}” in {}",
                     item.file_name().unwrap_or_default().to_string_lossy(),
-                    placement::label(dest, &glib::home_dir())
+                    placement::label(&to.folder, &glib::home_dir())
                 ),
                 many => format!("Filed {}", plural(many.len(), "item")),
             };
@@ -197,9 +206,8 @@ impl Win {
                 move || {
                     let mut memory = placement::Memory::load();
                     memory.add(choices);
-                    let mut errs: Vec<String> = memory.save().err().map(|e| format!("Couldn't remember these choices: {e}")).into_iter().collect();
-                    errs.extend(apply(&moves));
-                    errs
+                    let saved = memory.save().err().map(|e| format!("Couldn't remember these choices: {e}"));
+                    saved.into_iter().chain(placement::apply(&moves)).collect()
                 },
                 msg,
                 Select::Keep,
@@ -209,116 +217,51 @@ impl Win {
     }
 }
 
-/// The start of the dropped text files (never of secret-looking ones).
-fn excerpts(items: &[PathBuf]) -> String {
-    items
-        .iter()
-        .filter(|p| p.is_file())
-        .filter_map(|p| {
-            let name = p.file_name()?.to_string_lossy().into_owned();
-            if context::looks_secret(&name) {
-                return None;
-            }
-            let text = context::text_start(p)?;
-            (!text.trim().is_empty()).then(|| format!("--- {name} ---\n{}\n", text.trim_end()))
-        })
-        .take(12)
-        .collect()
-}
-
-/// Make new folders, then move each item (copy, from another disk).
-/// Never overwrites. Returns error messages.
-fn apply(moves: &[(PathBuf, PathBuf, bool)]) -> Vec<String> {
-    let mut errs = vec![];
-    for (item, dest, new_folder) in moves {
-        if *new_folder && !dest.is_dir() {
-            if let Err(e) = std::fs::create_dir(dest) {
-                errs.push(format!("Couldn't create “{}”: {e}", dest.display()));
-                continue;
-            }
-        }
-        let same_disk = match (item.symlink_metadata(), dest.metadata()) {
-            (Ok(a), Ok(b)) => a.dev() == b.dev(),
-            _ => false,
-        };
-        let uri = gio::File::for_path(item).uri().to_string();
-        errs.extend(fileops::paste(vec![uri], gio::File::for_path(dest).uri().to_string(), same_disk));
-    }
-    errs
-}
-
-/// One item in the preview: tick, name, folder list and the reason.
+/// One item in the preview: which folder each entry of its list stands for,
+/// and weak handles on the widgets the OK button reads.
 struct PickRow {
-    widget: gtk::Box,
-    check: gtk::CheckButton,
-    folder: gtk::DropDown,
-    /// The folder of each entry of `folder`, and whether it's new.
-    choices: Rc<Vec<(PathBuf, bool)>>,
-    /// The AI's pick, if it had one (always the first entry).
-    suggested: Option<PathBuf>,
-}
-
-struct WeakPickRow {
+    item: Dropped,
+    /// The folder of each entry of `folder`: the AI's pick first, if any.
+    choices: Vec<placement::Destination>,
     check: glib::WeakRef<gtk::CheckButton>,
     folder: glib::WeakRef<gtk::DropDown>,
-    choices: Rc<Vec<(PathBuf, bool)>>,
-    suggested: Option<PathBuf>,
-}
-
-impl WeakPickRow {
-    /// Where the user wants the item (folder, new, the AI's pick), if ticked.
-    fn chosen(&self) -> Option<(PathBuf, bool, PathBuf)> {
-        let (check, folder) = (self.check.upgrade()?, self.folder.upgrade()?);
-        if !check.is_active() {
-            return None;
-        }
-        let (dest, new) = self.choices.get(folder.selected() as usize)?.clone();
-        Some((dest, new, self.suggested.clone().unwrap_or_default()))
-    }
 }
 
 impl PickRow {
-    fn new(item: &Path, kind: &str, pick: Option<&placement::Placement>, folders: &[placement::Folder], home: &Path) -> Self {
+    /// The row's widget and tick box, and the row. Ticked only when the AI
+    /// had a usable pick; choosing a folder ticks it.
+    fn build(item: Dropped, folders: &[placement::Folder], home: &Path) -> (gtk::Box, gtk::CheckButton, PickRow) {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 4);
         widget.add_css_class("ai-plan-row");
         widget.add_css_class("smart-drop-row");
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let check = gtk::CheckButton::builder().active(pick.is_some()).build();
+        let check = gtk::CheckButton::builder().active(item.pick.is_some()).build();
         top.append(&check);
-        let ctype = fileops::content_type_of(item, item.is_dir());
+        let ctype = fileops::content_type_of(&item.path, item.path.is_dir());
         top.append(&gtk::Image::from_gicon(&gio::content_type_get_symbolic_icon(&ctype)));
-        let name = item.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = item.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let l = gtk::Label::builder()
             .label(&name)
             .xalign(0.0)
             .ellipsize(pango::EllipsizeMode::Middle)
             .width_chars(22)
             .max_width_chars(22)
-            .tooltip_text(if kind.is_empty() { name.clone() } else { format!("{name} ({kind})") })
+            .tooltip_text(format!("{name} ({})", item.kind))
             .build();
         top.append(&l);
         top.append(&gtk::Label::new(Some("→")));
 
-        // The AI's pick first, then every folder it was offered.
-        let mut choices: Vec<(PathBuf, bool)> = vec![];
-        let mut labels: Vec<String> = vec![];
-        if let Some(p) = pick {
-            choices.push((p.folder.clone(), p.new_folder));
-            let new = if p.new_folder { "  (new folder)" } else { "" };
-            labels.push(format!("{}{new}", placement::label(&p.folder, home)));
-        }
-        let here = item.parent().map(Path::to_path_buf);
-        for f in folders {
-            if pick.is_some_and(|p| p.folder == f.path) {
-                continue;
-            }
-            choices.push((f.path.clone(), false));
-            labels.push(placement::label(&f.path, home));
-        }
+        // The AI's pick first, then every folder it was offered (or home).
+        let pick = item.pick.as_ref().map(|p| p.to.clone());
+        let others = folders.iter().map(|f| placement::Destination { folder: f.path.clone(), new: false });
+        let mut choices: Vec<placement::Destination> = pick.clone().into_iter().chain(others.filter(|d| Some(d) != pick.as_ref())).collect();
         if choices.is_empty() {
-            choices.push((home.to_path_buf(), false));
-            labels.push("~".into());
+            choices.push(placement::Destination { folder: home.to_path_buf(), new: false });
         }
+        let labels: Vec<String> = choices
+            .iter()
+            .map(|d| format!("{}{}", placement::label(&d.folder, home), if d.new { "  (new folder)" } else { "" }))
+            .collect();
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         let folder = gtk::DropDown::from_strings(&refs);
         folder.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
@@ -328,68 +271,33 @@ impl PickRow {
         top.append(&folder);
         widget.append(&top);
 
-        let reason_text = match pick {
-            Some(p) if p.reason.is_empty() => "The AI's pick.".to_string(),
-            Some(p) => p.reason.clone(),
-            None => "The AI had no usable suggestion for this one. Pick a folder and tick it.".to_string(),
+        let ai_says = match &item.pick {
+            Some(p) if !p.reason.is_empty() => p.reason.clone(),
+            Some(_) => "The AI's pick.".to_string(),
+            None => "The AI had no usable suggestion for this one. Pick a folder.".to_string(),
         };
-        let reason = gtk::Label::builder().label(&reason_text).xalign(0.0).wrap(true).margin_start(30).build();
+        let reason = gtk::Label::builder().label(&ai_says).xalign(0.0).wrap(true).margin_start(30).build();
         reason.add_css_class("dialog-body");
         reason.add_css_class("ai-reason");
         widget.append(&reason);
 
-        // Correcting the pick: say it'll be remembered, and tick the row.
-        let suggested = pick.map(|p| p.folder.clone());
-        let choices = Rc::new(choices);
-        let (c, chk) = (choices.clone(), check.downgrade());
-        let had_pick = pick.is_some();
+        // A correction ticks the row and says it'll be remembered.
+        let chk = check.downgrade();
+        let has_pick = item.pick.is_some();
         folder.connect_selected_notify(move |dd| {
-            let Some((dest, _)) = c.get(dd.selected() as usize) else { return };
             if let Some(chk) = chk.upgrade() {
                 chk.set_active(true);
             }
-            if had_pick && dd.selected() == 0 {
-                reason.set_text(&reason_text);
-            } else if Some(dest) == here.as_ref() {
-                reason.set_text("Already in this folder, so it stays where it is.");
-            } else {
-                reason.set_text("Your pick. Rusty will remember it for items like this.");
-            }
+            let theirs = has_pick && dd.selected() == 0;
+            reason.set_text(if theirs { &ai_says } else { "Your pick. Rusty will remember it for items like this." });
         });
-        if !had_pick {
-            check.set_tooltip_text(Some("Pick a folder first"));
-        }
-        PickRow { widget, check, folder, choices, suggested }
+        let row = PickRow { item, choices, check: check.downgrade(), folder: folder.downgrade() };
+        (widget, check, row)
     }
 
-    fn downgrade(&self) -> WeakPickRow {
-        WeakPickRow {
-            check: self.check.downgrade(),
-            folder: self.folder.downgrade(),
-            choices: self.choices.clone(),
-            suggested: self.suggested.clone(),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn apply_moves_makes_folders_and_never_overwrites() {
-        let dir = std::env::temp_dir().join(format!("rusty-smart-drop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("Docs")).unwrap();
-        std::fs::write(dir.join("a.txt"), "new").unwrap();
-        std::fs::write(dir.join("b.txt"), "b").unwrap();
-        std::fs::write(dir.join("Docs/a.txt"), "old").unwrap();
-        let errs = apply(&[(dir.join("a.txt"), dir.join("Docs"), false), (dir.join("b.txt"), dir.join("New"), true)]);
-        assert!(errs.is_empty(), "{errs:?}");
-        assert_eq!(std::fs::read_to_string(dir.join("Docs/a.txt")).unwrap(), "old");
-        assert!(dir.join("New/b.txt").exists() && !dir.join("b.txt").exists() && !dir.join("a.txt").exists());
-        let moved: Vec<String> = std::fs::read_dir(dir.join("Docs")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(moved.len(), 2, "{moved:?}");
-        std::fs::remove_dir_all(&dir).unwrap();
+    /// Where the user wants the item, if its row is ticked.
+    fn chosen(&self) -> Option<placement::Destination> {
+        let (check, folder) = (self.check.upgrade()?, self.folder.upgrade()?);
+        check.is_active().then(|| self.choices.get(folder.selected() as usize).cloned()).flatten()
     }
 }

@@ -66,12 +66,7 @@ impl Win {
     pub(super) fn drop_files(self: &Rc<Self>, files: Vec<gio::File>, dest: gio::File) -> bool {
         let files: Vec<gio::File> = files.into_iter().filter(|f| !f.equal(&dest)).collect();
         let Some(first) = files.first() else { return false };
-        let fs_id = |f: &gio::File| {
-            f.query_info("id::filesystem", gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
-                .ok()
-                .and_then(|i| i.attribute_string("id::filesystem"))
-        };
-        let mv = matches!((fs_id(&dest), fs_id(first)), (Some(a), Some(b)) if a == b);
+        let mv = fileops::same_filesystem(&dest, first);
         let uris: Vec<String> = files.iter().map(|f| f.uri().to_string()).collect();
         let msg = format!("{} {}", if mv { "Moved" } else { "Copied" }, plural(uris.len(), "item"));
         let d = dest.uri().to_string();
