@@ -1,7 +1,8 @@
-//! The AI Settings dialog: which AI tool to use, its model, and a test.
+//! The AI Settings dialog: which AI tool to use, its model, and a test; and
+//! which search to use, with the download of the built-in one.
 
 use super::Win;
-use crate::ai::{self, cli};
+use crate::ai::{self, cli, embed};
 use crate::dialog::ScrollDialog;
 use crate::settings::AiSettings;
 use crate::shared;
@@ -9,6 +10,14 @@ use crate::shared;
 use gtk::{gio, glib, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+thread_local! {
+    /// The running download of the built-in search, if any. It outlives the
+    /// dialog, so reopening it shows the same progress.
+    static DOWNLOAD: RefCell<Option<Arc<embed::Progress>>> = const { RefCell::new(None) };
+}
 
 impl Win {
     pub(super) fn ai_settings(self: &Rc<Self>) {
@@ -18,10 +27,12 @@ impl Win {
             "Rusty uses the AI tool you already have installed and signed in to. It only asks the AI \
              for suggestions; Rusty shows you every change and makes it itself.",
         );
-        d.window.set_default_size(620, 640);
+        d.window.set_default_size(620, 760);
         let dialog = SettingsDialog::build(&d);
         dialog.connect();
         dialog.find_installed();
+        dialog.search.connect();
+        dialog.search.refresh();
         // The window owns the dialog's state: its widgets' handlers only hold
         // it weakly, so it's freed once the window closes.
         let owner = RefCell::new(Some(dialog));
@@ -46,6 +57,7 @@ struct SettingsDialog {
     installed: RefCell<Vec<cli::Cli>>,
     /// Set while Rusty fills the model fields itself, so that isn't taken as the user's edit.
     filling: Cell<bool>,
+    search: Rc<SearchSection>,
 }
 
 impl SettingsDialog {
@@ -94,12 +106,15 @@ impl SettingsDialog {
         test_row.append(&test_result);
         bx.append(&test_row);
 
+        let search = SearchSection::build(&bx);
+
         let note = gtk::Label::builder()
             .label(
-                "What's sent: for Summarize, Explain and Tidy Up, the folder's file names, types, sizes and dates \
-                 plus the first few hundred characters of small text files; for Smart Rename, the same for the \
-                 chosen files; for Search, only your words. Claude Code: on Pro/Max plans these requests use \
-                 the separate Agent SDK credit, then API rates.",
+                "What's sent to the AI tool: for Summarize, Explain and Tidy Up, the folder's file names, types, \
+                 sizes and dates plus the first few hundred characters of small text files; for Smart Rename, the \
+                 same for the chosen files; for Search with the AI tool, only your words (the built-in search \
+                 sends nothing). Claude Code: on Pro/Max plans these requests use the separate Agent SDK credit, \
+                 then API rates.",
             )
             .xalign(0.0)
             .wrap(true)
@@ -122,6 +137,7 @@ impl SettingsDialog {
             test_result,
             installed: RefCell::new(vec![]),
             filling: Cell::new(false),
+            search,
         })
     }
 
@@ -271,6 +287,131 @@ impl SettingsDialog {
                 format!("Found: {}", list.join(", "))
             });
             s.load_models();
+        });
+    }
+}
+
+/// AI Settings › Search: which search to use, and the built-in model's
+/// download.
+struct SearchSection {
+    mode: gtk::DropDown,
+    status: gtk::Label,
+    download: gtk::Button,
+    remove: gtk::Button,
+    cancel: gtk::Button,
+    bar: gtk::ProgressBar,
+}
+
+/// Search modes, as stored in the settings, in the order of the drop-down.
+const SEARCH_MODES: [&str; 3] = ["auto", "builtin", "ai"];
+
+impl SearchSection {
+    fn build(bx: &gtk::Box) -> Rc<Self> {
+        bx.append(&gtk::Label::builder().label("Search").xalign(0.0).margin_top(14).build());
+        let mode = gtk::DropDown::from_strings(&["Automatic (built-in once downloaded)", "Built-in (offline)", "The AI tool above"]);
+        let current = shared().settings.borrow().ai.search.clone();
+        mode.set_selected(SEARCH_MODES.iter().position(|m| *m == current).unwrap_or(0) as u32);
+        bx.append(&mode);
+        let status = gtk::Label::builder().xalign(0.0).wrap(true).build();
+        status.add_css_class("dialog-body");
+        bx.append(&status);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let download = gtk::Button::with_label("Download");
+        let remove = gtk::Button::with_label("Remove");
+        let cancel = gtk::Button::with_label("Cancel");
+        let bar = gtk::ProgressBar::builder().hexpand(true).valign(gtk::Align::Center).show_text(true).build();
+        row.append(&download);
+        row.append(&remove);
+        row.append(&bar);
+        row.append(&cancel);
+        bx.append(&row);
+        Rc::new(Self { mode, status, download, remove, cancel, bar })
+    }
+
+    fn connect(self: &Rc<Self>) {
+        self.mode.connect_selected_notify(|dd| {
+            let mode = SEARCH_MODES[(dd.selected() as usize).min(SEARCH_MODES.len() - 1)];
+            update_ai(|ai| ai.search = mode.to_string());
+        });
+        let w = Rc::downgrade(self);
+        self.download.connect_clicked(move |_| {
+            if let Some(s) = w.upgrade() {
+                s.start_download();
+            }
+        });
+        let w = Rc::downgrade(self);
+        self.remove.connect_clicked(move |_| {
+            let Some(s) = w.upgrade() else { return };
+            match embed::remove() {
+                Ok(()) => s.refresh(),
+                Err(e) => s.status.set_text(&e),
+            }
+        });
+        self.cancel.connect_clicked(|_| {
+            if let Some(p) = DOWNLOAD.with_borrow(|d| d.clone()) {
+                p.cancel.store(true, Ordering::Relaxed);
+            }
+        });
+    }
+
+    /// Show what's on disk, or the running download.
+    fn refresh(self: &Rc<Self>) {
+        let downloading = DOWNLOAD.with_borrow(|d| d.clone());
+        let installed = embed::installed();
+        self.download.set_visible(!installed && downloading.is_none());
+        self.remove.set_visible(installed && downloading.is_none());
+        self.bar.set_visible(downloading.is_some());
+        self.cancel.set_visible(downloading.is_some());
+        if downloading.is_some() {
+            self.status.set_text("Downloading the built-in search…");
+            self.poll();
+        } else if installed {
+            self.status.set_text(&format!(
+                "Downloaded ({} on disk). Finds files by what their names mean, in over 100 languages, with \
+                 nothing sent anywhere. The first search of a big folder reads all its names; later ones are quick.",
+                glib::format_size(embed::disk_usage())
+            ));
+        } else {
+            self.status.set_text(&format!(
+                "Not downloaded. A one-time download of {}: IBM's Granite Embedding model (Apache-2.0, from Hugging Face) \
+                 and Microsoft's ONNX Runtime (MIT, from GitHub). Until then, search uses the AI tool.",
+                glib::format_size(embed::download_size())
+            ));
+        }
+    }
+
+    fn start_download(self: &Rc<Self>) {
+        if DOWNLOAD.with_borrow(|d| d.is_some()) {
+            return;
+        }
+        let progress = Arc::new(embed::Progress::default());
+        DOWNLOAD.set(Some(progress.clone()));
+        self.refresh();
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let res = gio::spawn_blocking(move || embed::install(&progress))
+                .await
+                .unwrap_or_else(|_| Err(String::from("The download failed")));
+            DOWNLOAD.set(None);
+            let Some(s) = w.upgrade() else { return };
+            s.refresh();
+            if let Err(e) = res {
+                s.status.set_text(&e);
+            }
+        });
+    }
+
+    /// Update the bar while the download runs and this dialog is open.
+    fn poll(self: &Rc<Self>) {
+        let w = Rc::downgrade(self);
+        let total = embed::download_size().max(1) as f64;
+        glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+            let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
+            let Some(p) = DOWNLOAD.with_borrow(|d| d.clone()) else { return glib::ControlFlow::Break };
+            let done = p.done.load(Ordering::Relaxed) as f64;
+            s.bar.set_fraction((done / total).clamp(0.0, 1.0));
+            s.bar.set_text(Some(&format!("{} of {}", glib::format_size(done as u64), glib::format_size(total as u64))));
+            glib::ControlFlow::Continue
         });
     }
 }

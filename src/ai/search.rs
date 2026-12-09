@@ -3,16 +3,20 @@
 //! 1. walk the folder tree and collect [`Candidate`]s (local, nothing sent);
 //! 2. a [`Ranker`] picks and orders the hits.
 //!
-//! Today's ranker is [`FilterRanker`]: the model turns the user's words
+//! There are two rankers. [`FilterRanker`]: the AI tool turns the user's words
 //! ("PDFs from last week about invoices") into a [`Query`] filter, so only the
-//! request (never the file list) is sent. An offline embedding ranker can
-//! implement the same trait later and score candidates by meaning instead.
+//! request (never the file list) is sent. [`EmbeddingRanker`]: the built-in
+//! offline model; `words::parse` picks out file types and dates locally and
+//! the model scores names by how close their meaning is to the rest.
 
+use super::embed;
 use crate::fileops::{self, Kind};
 use gtk::{gio, glib};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How deep and how much of the tree a search looks at.
 pub const MAX_DEPTH: usize = 8;
@@ -38,7 +42,7 @@ pub struct Hit {
 
 /// Orders candidates for a request; drops the ones that don't fit.
 pub trait Ranker: Send {
-    fn rank(&self, candidates: Vec<Candidate>) -> Vec<Hit>;
+    fn rank(&self, candidates: Vec<Candidate>) -> Result<Vec<Hit>, String>;
 }
 
 /// Every file and folder under `root`, skipping hidden ones (unless asked)
@@ -142,45 +146,73 @@ pub fn query_prompt(request: &str, folder: &str, today: &str) -> String {
     )
 }
 
+/// The type, date and size parts of a [`Query`], ready to test candidates.
+pub struct Filter {
+    exts: Vec<String>,
+    kinds: Vec<Kind>,
+    after: Option<u64>,
+    before: Option<u64>,
+    min_size: Option<u64>,
+    max_size: Option<u64>,
+}
+
+impl Filter {
+    pub fn new(q: &Query) -> Self {
+        Self {
+            exts: q.extensions.iter().map(|e| e.trim().trim_start_matches('.').to_lowercase()).filter(|e| !e.is_empty()).collect(),
+            kinds: q.kinds.iter().filter_map(|k| KINDS.iter().find(|(n, _)| n == k).map(|(_, kind)| *kind)).collect(),
+            after: day(&q.modified_after, false),
+            before: day(&q.modified_before, true),
+            min_size: q.min_size_bytes,
+            max_size: q.max_size_bytes,
+        }
+    }
+
+    pub fn keeps(&self, c: &Candidate) -> bool {
+        let name = c.path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if !self.exts.is_empty() && (c.is_dir || !self.exts.iter().any(|e| name.ends_with(&format!(".{e}")))) {
+            return false;
+        }
+        if !self.kinds.is_empty() && !self.kinds.contains(&c.kind) {
+            return false;
+        }
+        if self.after.is_some_and(|a| c.mtime < a) || self.before.is_some_and(|b| c.mtime >= b) {
+            return false;
+        }
+        !(self.min_size.is_some_and(|m| c.is_dir || c.size < m) || self.max_size.is_some_and(|m| c.is_dir || c.size > m))
+    }
+}
+
+/// Start (or, with `end`, the end) of a `YYYY-MM-DD` day in local time.
+fn day(s: &Option<String>, end: bool) -> Option<u64> {
+    let s = s.as_deref()?.trim();
+    let mut it = s.splitn(3, '-').map(|p| p.parse::<i32>());
+    let (Some(Ok(y)), Some(Ok(m)), Some(Ok(d))) = (it.next(), it.next(), it.next()) else { return None };
+    let dt = glib::DateTime::from_local(y, m, d, 0, 0, 0.0).ok()?;
+    let t = dt.to_unix() + if end { 86_400 } else { 0 };
+    Some(t.max(0) as u64)
+}
+
+/// Best matches first, then newest; at most `MAX_HITS`.
+fn finish(mut hits: Vec<Hit>) -> Vec<Hit> {
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.candidate.mtime.cmp(&a.candidate.mtime)));
+    hits.truncate(MAX_HITS);
+    hits
+}
+
 pub struct FilterRanker {
     pub query: Query,
 }
 
-impl FilterRanker {
-    fn day(s: &Option<String>, end: bool) -> Option<u64> {
-        let s = s.as_deref()?.trim();
-        let mut it = s.splitn(3, '-').map(|p| p.parse::<i32>());
-        let (Some(Ok(y)), Some(Ok(m)), Some(Ok(d))) = (it.next(), it.next(), it.next()) else { return None };
-        let dt = glib::DateTime::from_local(y, m, d, 0, 0, 0.0).ok()?;
-        let t = dt.to_unix() + if end { 86_400 } else { 0 };
-        Some(t.max(0) as u64)
-    }
-}
-
 impl Ranker for FilterRanker {
-    fn rank(&self, candidates: Vec<Candidate>) -> Vec<Hit> {
-        let q = &self.query;
-        let terms: Vec<String> = q.name_terms.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
-        let exts: Vec<String> = q.extensions.iter().map(|e| e.trim().trim_start_matches('.').to_lowercase()).filter(|e| !e.is_empty()).collect();
-        let kinds: Vec<Kind> = q.kinds.iter().filter_map(|k| KINDS.iter().find(|(n, _)| n == k).map(|(_, kind)| *kind)).collect();
-        let after = Self::day(&q.modified_after, false);
-        let before = Self::day(&q.modified_before, true);
-        let mut hits: Vec<Hit> = candidates
+    fn rank(&self, candidates: Vec<Candidate>) -> Result<Vec<Hit>, String> {
+        let filter = Filter::new(&self.query);
+        let terms: Vec<String> = self.query.name_terms.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+        let hits = candidates
             .into_iter()
+            .filter(|c| filter.keeps(c))
             .filter_map(|c| {
                 let name = c.path.file_name()?.to_string_lossy().to_lowercase();
-                if !exts.is_empty() && (c.is_dir || !exts.iter().any(|e| name.ends_with(&format!(".{e}")))) {
-                    return None;
-                }
-                if !kinds.is_empty() && !kinds.contains(&c.kind) {
-                    return None;
-                }
-                if after.is_some_and(|a| c.mtime < a) || before.is_some_and(|b| c.mtime >= b) {
-                    return None;
-                }
-                if q.min_size_bytes.is_some_and(|m| c.is_dir || c.size < m) || q.max_size_bytes.is_some_and(|m| c.is_dir || c.size > m) {
-                    return None;
-                }
                 let rel = c.rel.to_lowercase();
                 let mut score = 0.0;
                 if !terms.is_empty() {
@@ -194,10 +226,80 @@ impl Ranker for FilterRanker {
                 Some(Hit { candidate: c, score })
             })
             .collect();
-        // Best matches first, then newest.
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.candidate.mtime.cmp(&a.candidate.mtime)));
-        hits.truncate(MAX_HITS);
-        hits
+        Ok(finish(hits))
+    }
+}
+
+// ------------------------------------------------------------ the built-in ranker
+
+/// How far below the best match a hit may score and still be shown. The
+/// model's scores sit close together (unrelated names score ~0.75, good
+/// matches ~0.87), so the cut is relative to the best one.
+const SCORE_SPREAD: f32 = 0.07;
+/// At most this many results by meaning; past that it's guesswork.
+const MAX_SEMANTIC_HITS: usize = 200;
+
+/// Shared with the UI while a search runs: names read so far, and how many
+/// need reading (0 while the folder is still being walked).
+#[derive(Default)]
+pub struct SearchProgress {
+    pub done: AtomicUsize,
+    pub total: AtomicUsize,
+}
+
+pub struct EmbeddingRanker {
+    pub query: Query,
+    /// What's left of the request after types and dates; may be empty.
+    pub topic: String,
+    pub progress: Arc<SearchProgress>,
+}
+
+impl Ranker for EmbeddingRanker {
+    fn rank(&self, candidates: Vec<Candidate>) -> Result<Vec<Hit>, String> {
+        let filter = Filter::new(&self.query);
+        let cands: Vec<Candidate> = candidates.into_iter().filter(|c| filter.keeps(c)).collect();
+        if self.topic.trim().is_empty() {
+            // Only a type or a date: everything that fits, newest first.
+            return Ok(finish(cands.into_iter().map(|c| Hit { candidate: c, score: 0.0 }).collect()));
+        }
+        let index = embed::Index::open()?;
+        let mut vectors = index.lookup(&cands)?;
+        let missing: Vec<usize> = (0..cands.len()).filter(|&i| vectors[i].is_none()).collect();
+        let mut model = embed::Embedder::load()?;
+        let query = model.embed(std::slice::from_ref(&self.topic), &|_| {})?.pop().ok_or("The search model gave no answer")?;
+        self.progress.total.store(missing.len(), Ordering::Relaxed);
+        // In slices, so a failed search keeps what it read.
+        for part in missing.chunks(512) {
+            let texts: Vec<String> = part.iter().map(|&i| embed::text_for(&cands[i])).collect();
+            let base = self.progress.done.load(Ordering::Relaxed);
+            let got = model.embed(&texts, &|n| self.progress.done.store(base + n, Ordering::Relaxed))?;
+            let pairs: Vec<(&Candidate, &Vec<f32>)> = part.iter().map(|&i| &cands[i]).zip(got.iter()).collect();
+            index.store(&pairs)?;
+            for (&i, v) in part.iter().zip(got) {
+                vectors[i] = Some(v);
+            }
+        }
+        drop(model);
+        index.prune();
+        let words: Vec<String> = self.topic.split_whitespace().map(str::to_lowercase).filter(|w| w.chars().count() >= 3).collect();
+        let mut hits: Vec<Hit> = cands
+            .into_iter()
+            .zip(vectors)
+            .filter_map(|(c, v)| {
+                let mut score = embed::dot(&query, &v?);
+                // A literal word of the request in the name is a strong hint.
+                let name = c.path.file_name()?.to_string_lossy().to_lowercase();
+                if words.iter().any(|w| name.contains(w.as_str())) {
+                    score += 0.03;
+                }
+                Some(Hit { candidate: c, score })
+            })
+            .collect();
+        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let best = hits.first().map(|h| h.score).unwrap_or(0.0);
+        hits.retain(|h| h.score >= best - SCORE_SPREAD);
+        hits.truncate(MAX_SEMANTIC_HITS);
+        Ok(hits)
     }
 }
 
@@ -211,7 +313,7 @@ mod tests {
 
     #[test]
     fn filters_and_ranks() {
-        let day = |s: &str| FilterRanker::day(&Some(s.into()), false).unwrap();
+        let day = |s: &str| day(&Some(s.into()), false).unwrap();
         let c = vec![
             cand("Taxes/Invoice-ACME.pdf", Kind::Pdf, day("2026-12-03") + 3600),
             cand("invoices/scan.pdf", Kind::Pdf, day("2026-12-05")),
@@ -228,7 +330,7 @@ mod tests {
                 ..Default::default()
             },
         };
-        let hits: Vec<String> = r.rank(c).into_iter().map(|h| h.candidate.rel).collect();
+        let hits: Vec<String> = r.rank(c).unwrap().into_iter().map(|h| h.candidate.rel).collect();
         assert_eq!(hits, vec!["Taxes/Invoice-ACME.pdf", "invoices/scan.pdf"]);
     }
 

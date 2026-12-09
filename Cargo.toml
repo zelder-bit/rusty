@@ -10,10 +10,14 @@ rust-version = "1.85"
 flate2 = "1.1.11"
 gdk-pixbuf = "0.22.11"
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_8"] }
+# The built-in search model. ONNX Runtime itself is downloaded on request
+# (AI Settings) and loaded at run time, so nothing is fetched at build time.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-20"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 tar = "0.4.46"
+tokenizers = { version = "0.22.2", default-features = false, features = ["fancy-regex"] }
 zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
 
 [profile.release]

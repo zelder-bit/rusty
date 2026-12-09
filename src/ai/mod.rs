@@ -16,8 +16,10 @@
 
 pub mod cli;
 pub mod context;
+pub mod embed;
 pub mod plan;
 pub mod search;
+pub mod words;
 
 use crate::settings::AiSettings;
 use serde_json::Value;
