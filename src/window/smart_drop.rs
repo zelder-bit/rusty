@@ -14,7 +14,9 @@ use crate::fileops;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
 use std::path::{Path, PathBuf};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// A dropped item and what the AI suggests for it.
 struct Dropped {
@@ -23,6 +25,12 @@ struct Dropped {
     kind: String,
     pick: Option<placement::Placement>,
 }
+
+/// How often the zone checks that a drag is still going on.
+const WATCH_EVERY: Duration = Duration::from_millis(500);
+/// A drag that hasn't moved for this long, away from the zone, counts as
+/// over (some drags end without GTK saying so).
+const QUIET_FOR: Duration = Duration::from_secs(4);
 
 /// What the AI said about the dropped items, ready for the preview.
 struct Suggestions {
@@ -54,7 +62,7 @@ pub(super) fn build_zone() -> gtk::Revealer {
     gtk::Revealer::builder()
         .child(&zone)
         .transition_type(gtk::RevealerTransitionType::Crossfade)
-        .transition_duration(120)
+        .transition_duration(400)
         .halign(gtk::Align::End)
         .valign(gtk::Align::End)
         .margin_end(22)
@@ -64,14 +72,41 @@ pub(super) fn build_zone() -> gtk::Revealer {
 
 impl Win {
     pub(super) fn init_smart_drop(self: &Rc<Self>) {
-        // Show the zone while a drag is over the window.
+        // Show the zone while a drag is over the window. GTK doesn't always
+        // say when a drag leaves (a drop elsewhere in the window, or one
+        // cancelled with Escape), so a watchdog also fades the zone out once
+        // no drag is in progress, or none has moved for a few seconds.
         let motion = gtk::DropControllerMotion::new();
-        let w = self.weak();
-        motion.connect_enter(move |_, _, _| {
-            if let Some(s) = w.upgrade() {
+        let last_move = Rc::new(Cell::new(Instant::now()));
+        let watchdog: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+        let show = {
+            let (w, last_move, watchdog, motion) = (self.weak(), last_move.clone(), watchdog.clone(), motion.downgrade());
+            move || {
+                let Some(s) = w.upgrade() else { return };
+                last_move.set(Instant::now());
                 s.smart_zone.set_reveal_child(true);
+                if watchdog.borrow().is_some() {
+                    return;
+                }
+                let (w, last_move, wd, motion) = (s.weak(), last_move.clone(), watchdog.clone(), motion.clone());
+                let id = glib::timeout_add_local(WATCH_EVERY, move || {
+                    let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
+                    let dragging = motion.upgrade().is_some_and(|m| m.drop().is_some());
+                    let on_zone = s.smart_zone.child().is_some_and(|z| z.state_flags().contains(gtk::StateFlags::DROP_ACTIVE));
+                    if dragging && (on_zone || last_move.get().elapsed() < QUIET_FOR) {
+                        return glib::ControlFlow::Continue;
+                    }
+                    s.smart_zone.set_reveal_child(false);
+                    wd.take();
+                    glib::ControlFlow::Break
+                });
+                watchdog.replace(Some(id));
             }
-        });
+        };
+        let show = Rc::new(show);
+        let sh = show.clone();
+        motion.connect_enter(move |_, _, _| sh());
+        motion.connect_motion(move |_, _, _| show());
         let w = self.weak();
         motion.connect_leave(move |_| {
             if let Some(s) = w.upgrade() {
