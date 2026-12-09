@@ -161,6 +161,8 @@ gridview.tiles > child:selected .tile { box-shadow: inset 0 0 0 4px @@fg@@; }
 .tile .tile-name.on-image { background: rgba(0,0,0,0.5); padding-top: 6px; }
 .tile.hidden-file { opacity: 0.6; }
 .tile picture { background: rgba(0,0,0,0.25); }
+/* The sheet over a tile (see tile_widget); GTK themes give boxes in a grid a margin */
+.tile .tile-wrap { margin: 0; }
 
 /* ---------- details list ---------- */
 columnview.details { background: transparent; color: @@fg@@; }
