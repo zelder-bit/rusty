@@ -143,7 +143,9 @@ impl Win {
             cells: views::Cells::default(),
             st: RefCell::new(State::default()),
         };
-        hdr.persona.set_popover(Some(&win.personalize_popover(weak)));
+        let persona = win.personalize_popover(weak);
+        crate::style::tail_when_composited(&persona);
+        hdr.persona.set_popover(Some(&persona));
         win
     }
 }
@@ -198,6 +200,11 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons
     let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").build();
     more.set_menu_model(Some(&menus::main_menu()));
     hb.pack_end(&more);
+    for menu in [&ask, &more] {
+        if let Some(pop) = menu.popover() {
+            crate::style::tail_when_composited(&pop);
+        }
+    }
 
     let persona = gtk::MenuButton::builder().tooltip_text("Personalize").build();
     persona.set_child(Some(&personalize::glyph()));

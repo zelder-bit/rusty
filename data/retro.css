@@ -223,7 +223,14 @@ window.rusty popover > contents, window.rusty-dialog {
   border-radius: 0;
   box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
 }
-window.rusty popover > contents { padding: 3px; }
+/* GTK counts a popover's inset shadows as room for an outer shadow and
+   leaves a see-through 2px band round the menu, which turns black without a
+   compositor. So the menu's bevels go on its child instead. */
+window.rusty popover > contents { padding: 0; box-shadow: none; }
+window.rusty popover > contents > * {
+  padding: 3px;
+  box-shadow: inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
+}
 window.rusty popover > arrow { background-color: @retro_face; }
 window.rusty popover modelbutton { padding: 4px 20px; }
 window.rusty popover modelbutton:hover,

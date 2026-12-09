@@ -369,7 +369,7 @@ popover > contents {
   background-image: url("file://@@wrap@@/fibers.png");
   color: @ink;
   border: 1px solid rgba(60,40,20,0.45);
-  box-shadow: inset 0 5px @stamp_red;
+  border-top: 5px solid @stamp_red;
 }
 popover > arrow { background-color: @@surface@@; }
 popover modelbutton:hover,
