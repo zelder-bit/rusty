@@ -119,60 +119,9 @@ impl Provider for CliProvider {
 
     fn ask(&self, prompt: &str, schema: &Value) -> Result<Value, String> {
         let dir = WorkDir::new()?;
-        let schema_text = schema.to_string();
-        let mut cmd = Command::new(&self.program);
-        let mut out_file = None;
-        // CLIs without a schema flag get the schema in the prompt.
-        let mut stdin_text = format!(
-            "{prompt}\n\nReply with only a JSON object that matches this JSON Schema, no other text:\n{schema_text}\n"
-        );
-        match self.cli {
-            Cli::Claude => {
-                cmd.args(["-p", "--output-format", "json", "--json-schema", &schema_text])
-                    .args(["--tools", "", "--permission-mode", "dontAsk"])
-                    .args(["--no-session-persistence", "--strict-mcp-config"]);
-                stdin_text = prompt.to_string();
-            }
-            Cli::OpenCode => {
-                // --pure: no external plugins. Deny every tool: we only want text.
-                cmd.args(["run", "--format", "json", "--pure"])
-                    .env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#);
-            }
-            Cli::Codex => {
-                let schema_path = dir.path.join("schema.json");
-                let out = dir.path.join("answer.txt");
-                std::fs::write(&schema_path, &schema_text).map_err(|e| format!("Couldn't write a temp file: {e}"))?;
-                cmd.args(["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only"])
-                    .arg("--output-schema")
-                    .arg(&schema_path)
-                    .arg("-o")
-                    .arg(&out);
-                out_file = Some(out);
-                stdin_text = prompt.to_string();
-            }
-            Cli::Gemini => {
-                cmd.args(["--output-format", "json", "-p", "Follow the instructions above."]);
-            }
-        }
-        if !self.model.is_empty() {
-            cmd.args(["--model", &self.model]);
-        }
-        if self.cli == Cli::Codex {
-            cmd.arg("-"); // read the prompt from stdin
-        }
-        cmd.current_dir(&dir.path).env("NO_COLOR", "1").env("TERM", "dumb");
-
-        let run = run_with_input(cmd, &stdin_text, TIMEOUT).map_err(|e| self.explain(&e))?;
-        let reply = match self.cli {
-            Cli::Claude => parse_claude(&run.stdout),
-            Cli::OpenCode => parse_opencode(&run.stdout),
-            Cli::Codex => match out_file.and_then(|p| std::fs::read_to_string(p).ok()) {
-                Some(text) if run.success => extract_json(&text).ok_or_else(|| "no JSON in the reply".to_string()),
-                _ => Err(String::new()),
-            },
-            Cli::Gemini => parse_gemini(&run.stdout),
-        };
-        match reply {
+        let call = self.command(&dir.path, prompt, &schema.to_string())?;
+        let run = run_with_input(call.cmd, &call.stdin, TIMEOUT).map_err(|e| self.explain(&e))?;
+        match self.read_reply(&run, call.out_file) {
             Ok(v) => Ok(v),
             Err(e) => {
                 let detail = if e.is_empty() { tail(&run.stderr, &run.stdout) } else { e };
@@ -182,7 +131,78 @@ impl Provider for CliProvider {
     }
 }
 
+/// One CLI request, ready to run.
+struct Call {
+    cmd: Command,
+    /// What goes on stdin: the prompt, with the schema for CLIs that lack a schema flag.
+    stdin: String,
+    /// Where the CLI writes its answer, for one (Codex) that doesn't print it.
+    out_file: Option<PathBuf>,
+}
+
 impl CliProvider {
+    /// The command line and stdin for this CLI, run in the private folder `dir`.
+    fn command(&self, dir: &Path, prompt: &str, schema_text: &str) -> Result<Call, String> {
+        let mut cmd = Command::new(&self.program);
+        let mut out_file = None;
+        // CLIs without a schema flag get the schema in the prompt.
+        let with_schema = || {
+            format!("{prompt}\n\nReply with only a JSON object that matches this JSON Schema, no other text:\n{schema_text}\n")
+        };
+        let stdin = match self.cli {
+            Cli::Claude => {
+                cmd.args(["-p", "--output-format", "json", "--json-schema", schema_text])
+                    .args(["--tools", "", "--permission-mode", "dontAsk"])
+                    .args(["--no-session-persistence", "--strict-mcp-config"]);
+                prompt.to_string()
+            }
+            Cli::OpenCode => {
+                // --pure: no external plugins. Deny every tool: we only want text.
+                cmd.args(["run", "--format", "json", "--pure"])
+                    .env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#);
+                with_schema()
+            }
+            Cli::Codex => {
+                let schema_path = dir.join("schema.json");
+                let out = dir.join("answer.txt");
+                std::fs::write(&schema_path, schema_text).map_err(|e| format!("Couldn't write a temp file: {e}"))?;
+                cmd.args(["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only"])
+                    .arg("--output-schema")
+                    .arg(&schema_path)
+                    .arg("-o")
+                    .arg(&out);
+                out_file = Some(out);
+                prompt.to_string()
+            }
+            Cli::Gemini => {
+                cmd.args(["--output-format", "json", "-p", "Follow the instructions above."]);
+                with_schema()
+            }
+        };
+        if !self.model.is_empty() {
+            cmd.args(["--model", &self.model]);
+        }
+        if self.cli == Cli::Codex {
+            cmd.arg("-"); // read the prompt from stdin
+        }
+        cmd.current_dir(dir).env("NO_COLOR", "1").env("TERM", "dumb");
+        Ok(Call { cmd, stdin, out_file })
+    }
+
+    /// The JSON answer in a finished run's output. An empty error means the
+    /// output said nothing useful (the caller shows the CLI's own output).
+    fn read_reply(&self, run: &Run, out_file: Option<PathBuf>) -> Result<Value, String> {
+        match self.cli {
+            Cli::Claude => parse_claude(&run.stdout),
+            Cli::OpenCode => parse_opencode(&run.stdout),
+            Cli::Codex => match out_file.and_then(|p| std::fs::read_to_string(p).ok()) {
+                Some(text) if run.success => extract_json(&text).ok_or_else(|| "no JSON in the reply".to_string()),
+                _ => Err(String::new()),
+            },
+            Cli::Gemini => parse_gemini(&run.stdout),
+        }
+    }
+
     /// An error with a hint about the usual fix.
     fn explain(&self, detail: &str) -> String {
         let detail = detail.trim();

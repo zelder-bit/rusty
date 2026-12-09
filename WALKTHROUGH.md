@@ -81,18 +81,36 @@ rusty/
 │   ├── fileops.rs          FileItem, folder listing, copy/move/trash/delete/restore, sorting keys
 │   ├── archive.rs          compress to .zip / .tar.gz, extract .zip / .tar / .tar.gz
 │   ├── integration.rs      GTK bookmarks, default file manager, opening a terminal
-│   ├── dialog.rs           the small flat prompt / confirm dialogs
+│   ├── dbus.rs             org.freedesktop.FileManager1 ("Show in folder" from other apps)
+│   ├── dialog.rs           the flat dialogs: small prompt / confirm ones and a larger scrollable one
 │   ├── style.rs            builds the CSS for the current mode and accent colour
+│   ├── aero.rs             Aero mode's background picture
 │   ├── blocks.rs           Blocks mode: the pixel font and the generated voxel textures
+│   ├── markdown.rs         light Markdown (AI answers) as Pango markup
 │   ├── updates.rs          Check for Updates: asks GitHub for the latest release
+│   ├── chats/              Recent chats: what coding agents touched
+│   │   ├── mod.rs          the Chat model, the Harness trait, shared helpers
+│   │   ├── claude.rs       Claude Code's session logs
+│   │   └── opencode.rs     OpenCode's session database
+│   ├── ai/                 AI actions, without any GTK: prompts, plans, the CLI providers
 │   └── window/
-│       ├── mod.rs          the Win struct: building a window, navigation, loading folders
+│       ├── mod.rs          the Win struct, its constructor and shared helpers
+│       ├── layout.rs       building the window's widgets
+│       ├── signals.rs      hooking the widgets up; clicks and activations
+│       ├── navigation.rs   history, breadcrumbs, the location entry, watching the folder
+│       ├── listing.rs      loading a folder, sorting, the sort header, filter and status bar
+│       ├── banner.rs       the message banner
 │       ├── views.rs        the tile grid and the details list (cell factories, thumbnails)
 │       ├── pane.rs         the left-hand pane
-│       ├── actions.rs      every win.* and app.* action, keyboard shortcuts
+│       ├── actions.rs      every win.* action and the file-view shortcuts
+│       ├── app_actions.rs  app.* actions and keyboard accelerators
+│       ├── updates.rs      the update check, offer, install and restart
 │       ├── menus.rs        right-click menus and the ☰ menu
 │       ├── clipboard.rs    copy, cut, paste, drag and drop
-│       └── personalize.rs  the Personalize popover
+│       ├── personalize.rs  the Personalize popover
+│       ├── chats.rs        the Recent chats panel
+│       ├── ai.rs           the AI actions' menus, previews and results
+│       └── ai_settings.rs  the AI Settings dialog
 ├── data/
 │   ├── style.css           the flat tile look, with @@tokens@@ for colours
 │   ├── aero.css            extra rules for Aero mode
@@ -1069,6 +1087,8 @@ On Linux, a finished child process stays in the process table as a "zombie" unti
 
 ## 10. `window/mod.rs`: one window
 
+One window's code is spread over a few files in `src/window/`, each an `impl Win` block: `mod.rs` holds the struct and its constructor, `layout.rs` builds the widgets, `signals.rs` hooks them up, `navigation.rs` moves between folders, `listing.rs` loads and sorts them and `banner.rs` shows messages. The snippets below are from those files.
+
 ### The `Win` struct
 
 Each window's state lives in one struct. A shortened view:
@@ -1142,7 +1162,7 @@ struct State {
 
 `Rc::new_cyclic` solves a chicken-and-egg problem. The list factories need a `Weak<Win>` to call back into the window, but the window doesn't exist until `build` has made those factories. `new_cyclic` hands `build` a `Weak` to the `Rc` that is *about to* be created; it can be stored straight away and starts working as soon as `build` returns.
 
-`build` makes the widgets top to bottom: the header bar (Back, Forward, Up, Search, Tiles/Details, Personalize, ☰), then a horizontal box with the pane on the left and the main area on the right (heading, breadcrumbs, search bar, the views, the banner, the status bar).
+`build` (in `layout.rs`) makes the widgets top to bottom: the header bar (Back, Forward, Up, Search, Tiles/Details, Personalize, ☰; built by `header_bar`), then a horizontal box with the pane on the left and the main area on the right (heading, breadcrumbs, search bar, the views from `file_views`, then the banner and status bar from `status_area`).
 
 ```rust
         if shared().settings.borrow().system_titlebar {
@@ -1581,6 +1601,8 @@ Unpinning is clicked *on* the pane, and rebuilding the pane destroys the button 
 
 ## 13. `window/actions.rs` and `menus.rs`: everything you can do
 
+Window actions live in `window/actions.rs`, app-wide actions and keyboard accelerators in `window/app_actions.rs`.
+
 ### Window actions
 
 Every command is an action, registered with a small helper:
@@ -1865,6 +1887,8 @@ Three small kindnesses:
 
 * **Focus goes back where it was** when the dialog closes, so after renaming a file you can keep moving around with the arrow keys.
 
+The AI results and the AI Settings use `ScrollDialog`, a larger scrollable dialog with a Close button. It is built from the same private parts as `show` (`frame`, `title_label`, `body_label`, `button_row`, `on_escape`), so both kinds look and close alike.
+
 ### Personalize
 
 The button with four little squares opens the Personalize popover:
@@ -2055,6 +2079,8 @@ This declares a C function so Rust can call it. fontconfig is already loaded by 
 ---
 
 ## 17. `updates.rs`: Check for Updates
+
+`updates.rs` talks to GitHub and installs; `window/updates.rs` is the window's side (the banner, the dialogs and the restart).
 
 **Check for Updates…** in the ☰ menu compares the version you're running with the newest release on GitHub.
 

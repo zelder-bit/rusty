@@ -244,7 +244,7 @@ impl Win {
 
     fn mention_row(self: &Rc<Self>, m: &Mention, cwd: Option<&std::path::Path>) -> gtk::Button {
         let name = m.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| m.path.display().to_string());
-        let ctype = if m.is_dir { "inode/directory".to_string() } else { gio::content_type_guess(Some(&m.path), None).0.to_string() };
+        let ctype = fileops::content_type_of(&m.path, m.is_dir);
         let kind = fileops::kind_for(&ctype, m.is_dir);
 
         let b = gtk::Button::new();
@@ -385,13 +385,7 @@ impl Win {
             }),
         );
         pop.set_child(Some(&bx));
-        pop.set_parent(b);
-        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        pop.connect_closed(|p| {
-            let p = p.clone();
-            glib::idle_add_local_once(move || p.unparent());
-        });
-        pop.popup();
+        popup_at(&pop, b, x, y);
     }
 
     fn resume_chat(&self, chat: &Chat) {

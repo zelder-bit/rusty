@@ -63,11 +63,7 @@ pub fn walk(root: &Path, show_hidden: bool) -> (Vec<Candidate>, bool) {
             let path = e.path();
             let Ok(meta) = std::fs::metadata(&path) else { continue };
             let is_dir = meta.is_dir();
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs());
+            let mtime = fileops::mtime_secs(&meta);
             let ctype = if is_dir { String::new() } else { gio::content_type_guess(Some(&path), None).0.to_string() };
             let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned();
             // Follow symlinked folders? No: avoids loops and surprises.

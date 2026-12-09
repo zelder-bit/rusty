@@ -3,7 +3,7 @@
 //! passes URIs and strings across thread boundaries.
 
 use gtk::{gio, glib, prelude::*};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const ATTRS: &str = "standard::name,standard::display-name,standard::type,standard::size,\
 standard::is-hidden,standard::is-backup,standard::icon,standard::symbolic-icon,\
@@ -183,6 +183,17 @@ pub fn kind_for(ctype: &str, is_dir: bool) -> Kind {
     else if m.starts_with("text/") { Kind::Text }
     else if EXEC.contains(&m) { Kind::Executable }
     else { Kind::Other }
+}
+
+/// A local file's content type, guessed from its name and start;
+/// `inode/directory` for a folder.
+pub fn content_type_of(path: &Path, is_dir: bool) -> String {
+    if is_dir { "inode/directory".to_string() } else { gio::content_type_guess(Some(path), None).0.to_string() }
+}
+
+/// Modification time in Unix seconds, or 0 if it can't be read.
+pub fn mtime_secs(meta: &std::fs::Metadata) -> u64 {
+    meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
 
 pub fn describe_type(ctype: &str, is_dir: bool) -> String {
