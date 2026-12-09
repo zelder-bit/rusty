@@ -576,8 +576,9 @@ fn hit_row(c: &search::Candidate, root: &Path) -> gtk::Box {
 mod leak_tests {
     use super::*;
 
-    /// A closed AI dialog must be freed, with its buttons and rows. Needs a
-    /// display (e.g. `xvfb-run cargo test`); skipped without one.
+    /// Closed dialogs must be freed: an AI dialog with its buttons and rows,
+    /// and a small `dialog::show` one. Needs a display (e.g. `xvfb-run cargo
+    /// test`); skipped without one. One test, as GTK runs on one thread.
     #[test]
     fn closed_dialogs_are_freed() {
         if gtk::init().is_err() {
@@ -599,6 +600,20 @@ mod leak_tests {
             glib::MainContext::default().iteration(false);
         }
         assert!(win.upgrade().is_none() && okw.upgrade().is_none() && cw.upgrade().is_none());
+
+        dialog::show(&parent, DialogSpec { title: "t", entry_text: Some("x"), ..Default::default() }, |_| {});
+        let small = gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Window>().ok())
+            .find(|w| w.has_css_class("rusty-dialog"))
+            .expect("the small dialog is open");
+        let weak = small.downgrade();
+        small.destroy();
+        drop(small);
+        for _ in 0..50 {
+            glib::MainContext::default().iteration(false);
+        }
+        assert!(weak.upgrade().is_none(), "a closed dialog::show dialog is freed");
         parent.destroy();
     }
 }

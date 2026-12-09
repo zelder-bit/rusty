@@ -63,13 +63,17 @@ pub fn show(parent: &impl IsA<gtk::Window>, spec: DialogSpec, on_ok: impl FnOnce
     let prev_focus = GtkWindowExt::focus(parent.upcast_ref::<gtk::Window>());
     let cb: PendingCallback = Rc::new(RefCell::new(Some(Box::new(on_ok))));
     let respond = {
-        let win = win.clone();
+        // Weak: the buttons that call this live in `win`, so a strong
+        // reference here would keep the closed dialog in memory forever.
+        let win = win.downgrade();
         let entry = entry.clone();
         let cb = cb.clone();
         Rc::new(move |accepted: bool| {
             let text = entry.as_ref().map(|e| e.text().to_string()).unwrap_or_default();
             let f = cb.borrow_mut().take();
-            win.destroy();
+            if let Some(win) = win.upgrade() {
+                win.destroy();
+            }
             if let Some(p) = &prev_focus {
                 p.grab_focus();
             }
