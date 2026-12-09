@@ -122,6 +122,21 @@ impl Win {
         }));
         self.view_stack.add_controller(rclick);
 
+        // Rubber-band selection only from empty space. The views start a
+        // rubber band on any drag, even one that begins on an item, and it
+        // beat the items' own drag source, so files couldn't be dragged out.
+        // This runs before the views see the press (capture phase on their
+        // parent), so a drag that starts on an item drags the selection.
+        let band = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).propagation_phase(gtk::PropagationPhase::Capture).build();
+        band.connect_pressed(glib::clone!(#[strong] w, move |_, _, x, y| {
+            if let Some(s) = w.upgrade() {
+                let on_item = s.list_item_at(x, y).is_some();
+                s.grid.set_enable_rubberband(!on_item);
+                s.details.set_enable_rubberband(!on_item);
+            }
+        }));
+        self.view_stack.add_controller(band);
+
         let lclick = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).build();
         lclick.connect_pressed(glib::clone!(#[strong] w, move |_, n, x, y| {
             let Some(s) = w.upgrade() else { return };
