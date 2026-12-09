@@ -271,3 +271,24 @@ tooltip {
   background-image: linear-gradient(to bottom, #ffffff, #e2f4ff);
   border: 1px solid @@border@@;
 }
+
+/* Recent chats: another floating glass panel */
+window.rusty .chats-panel {
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, rgba(255,255,255,0.94), rgba(235,248,255,0.9) 60%, rgba(225,248,238,0.9));
+  border: 1px solid rgba(255,255,255,0.95);
+  border-radius: 16px;
+  margin: 10px 18px 10px 6px;
+  box-shadow: inset 0 0 0 1px rgba(40,120,180,0.18), 0 4px 16px rgba(0,60,110,0.30);
+}
+window.rusty .chats-title { color: #0b3a5e; text-shadow: 0 1px rgba(255,255,255,0.95); }
+window.rusty button.chat-resume {
+  border-radius: 999px;
+  background-image:
+    linear-gradient(to bottom, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.12) 49%, transparent 51%),
+    linear-gradient(to bottom, mix(@rusty_accent, white, 0.2), @rusty_accent 60%, mix(@rusty_accent, white, 0.15));
+  box-shadow: inset 0 0 0 1px shade(@rusty_accent, 0.82), 0 0 6px alpha(@rusty_accent, 0.45);
+  text-shadow: 0 1px 1px rgba(0,40,80,0.45);
+}
+window.rusty button.chat-file { border-radius: 8px; }
+window.rusty .square-icon { border-radius: 5px; }

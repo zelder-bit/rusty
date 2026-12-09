@@ -251,3 +251,52 @@ tooltip { border-radius: 0; box-shadow: none; }
 popover.menu modelbutton:hover, popover.menu modelbutton:selected { background: @rusty_accent; color: white; }
 window.rusty headerbar button:checked .persona-dot { background-color: white; }
 columnview.details > listview > row:focus-visible, gridview.tiles > child:focus-visible { outline-color: @rusty_accent; }
+
+/* ---------- recent chats panel (floats beside the pane) ---------- */
+.chats-panel {
+  background-color: @@surface@@;
+  color: @@fg@@;
+  border-right: 1px solid @@border@@;
+  border-left: 4px solid @rusty_accent;
+  box-shadow: 6px 0 18px rgba(0,0,0,0.18);
+  margin-right: 18px; /* room for the shadow */
+}
+.chats-head { padding: 14px 10px 10px 16px; border-bottom: 1px solid @@border@@; }
+.chats-title { font-size: 20px; font-weight: 300; }
+.chats-sub { font-size: 11.5px; }
+.chats-head button {
+  background: transparent; border: none; box-shadow: none;
+  min-width: 28px; min-height: 28px; padding: 0; color: @@fg@@;
+}
+.chats-head button:hover { background: @@hover@@; }
+.chats-note { padding: 18px 16px; }
+.chat-card { padding: 12px 10px 10px 16px; border-bottom: 1px solid @@border@@; }
+.chat-title { font-weight: 600; font-size: 13px; }
+.chat-meta { font-size: 11px; }
+button.chat-resume {
+  background: @rusty_accent; color: white;
+  border: none; box-shadow: none; border-radius: 0;
+  padding: 3px 12px; min-height: 26px; font-weight: 600;
+}
+button.chat-resume:hover { background: shade(@rusty_accent, 1.12); }
+.chat-files { margin-top: 8px; }
+button.chat-file {
+  background: transparent; border: none; box-shadow: none; border-radius: 0;
+  padding: 3px 6px; margin: 0 0 0 -6px; color: @@fg@@;
+}
+button.chat-file:hover { background: @@hover@@; }
+button.chat-file.gone .chat-file-name { text-decoration: line-through; }
+button.chat-file.gone { opacity: 0.55; }
+.chat-file-name { font-size: 12.5px; }
+.chat-file-where { font-size: 10.5px; }
+.chat-tag {
+  font-size: 9.5px; font-weight: 700; letter-spacing: 0.6px;
+  color: @rusty_accent; border: 1px solid @rusty_accent;
+  padding: 0 5px;
+}
+button.chat-more {
+  background: transparent; border: none; box-shadow: none;
+  padding: 2px 0; margin-top: 2px; min-height: 0;
+  color: @rusty_accent; font-size: 11.5px; font-weight: 600;
+}
+button.chat-more:hover { text-decoration: underline; }
