@@ -255,11 +255,18 @@ impl Win {
         let ok = d.add_ok(&format!("Move {}", plural(moves.len(), "item")));
         update_count(&ok, &checks, "Move", "item");
         let w = self.weak();
-        let win = d.window.clone();
+        let win = d.window.downgrade();
+        let checks: Vec<_> = checks.iter().map(|c| c.downgrade()).collect();
         ok.connect_clicked(move |_| {
-            let chosen: Vec<plan::Move> =
-                moves.iter().zip(&checks).filter(|(_, c)| c.is_active()).map(|(m, _)| m.clone()).collect();
-            win.destroy();
+            let chosen: Vec<plan::Move> = moves
+                .iter()
+                .zip(&checks)
+                .filter(|(_, c)| c.upgrade().is_some_and(|c| c.is_active()))
+                .map(|(m, _)| m.clone())
+                .collect();
+            if let Some(win) = win.upgrade() {
+                win.destroy();
+            }
             let Some(s) = w.upgrade() else { return };
             if chosen.is_empty() {
                 return;
@@ -341,15 +348,17 @@ impl Win {
         let checks: Vec<gtk::CheckButton> = rows.iter().map(|(c, _)| c.clone()).collect();
         update_count(&ok, &checks, "Rename", "item");
         let w = self.weak();
-        let win = d.window.clone();
+        let win = d.window.downgrade();
+        let rows: Vec<_> = rows.iter().map(|(c, e)| (c.downgrade(), e.downgrade())).collect();
         ok.connect_clicked(move |_| {
             // Edited names go through the same checks as the AI's.
             let reply = plan::RenameReply {
                 renames: renames
                     .iter()
                     .zip(&rows)
-                    .filter(|(_, (c, _))| c.is_active())
-                    .map(|(r, (_, e))| plan::RenameProposal { from: r.from.clone(), to: e.text().to_string(), reason: String::new() })
+                    .filter_map(|(r, (c, e))| Some((r, c.upgrade()?, e.upgrade()?)))
+                    .filter(|(_, c, _)| c.is_active())
+                    .map(|(r, _, e)| plan::RenameProposal { from: r.from.clone(), to: e.text().to_string(), reason: String::new() })
                     .collect(),
             };
             let wanted = reply.renames.len();
@@ -359,7 +368,9 @@ impl Win {
                 s.show_banner("Some new names clash or aren't valid file names; fix or untick them", true);
                 return;
             }
-            win.destroy();
+            if let Some(win) = win.upgrade() {
+                win.destroy();
+            }
             if chosen.is_empty() {
                 return;
             }
@@ -439,13 +450,15 @@ impl Win {
                 lb.append(&hit_row(&h.candidate, root));
             }
             let w = self.weak();
-            let win = d.window.clone();
+            let win = d.window.downgrade();
             let paths: Vec<PathBuf> = hits.iter().map(|h| h.candidate.path.clone()).collect();
             lb.connect_row_activated(move |_, row| {
                 let Some(path) = paths.get(row.index() as usize) else { return };
                 let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else { return };
                 let Some(s) = w.upgrade() else { return };
-                win.destroy();
+                if let Some(win) = win.upgrade() {
+                    win.destroy();
+                }
                 s.navigate(gio::File::for_path(parent), true, Select::one(name.to_string_lossy()));
                 s.focus_view();
             });
@@ -555,9 +568,9 @@ impl Win {
         let resolved = {
             let ids = ids.clone();
             let installed = installed.clone();
-            let provider = provider.clone();
+            let provider = provider.downgrade();
             Rc::new(move || -> Option<cli::Cli> {
-                let id = &ids[provider.selected() as usize];
+                let id = &ids[provider.upgrade()?.selected() as usize];
                 if id == "auto" {
                     installed.borrow().first().copied()
                 } else {
@@ -568,9 +581,10 @@ impl Win {
         };
         let filling = Rc::new(Cell::new(false));
         let load_models = {
-            let (model, models_list, pick, model_hint, filling, resolved) =
-                (model.clone(), models_list.clone(), pick.clone(), model_hint.clone(), filling.clone(), resolved.clone());
+            let (model, pick, model_hint) = (model.downgrade(), pick.downgrade(), model_hint.downgrade());
+            let (models_list, filling, resolved) = (models_list.clone(), filling.clone(), resolved.clone());
             Rc::new(move || {
+                let (Some(model), Some(pick), Some(model_hint)) = (model.upgrade(), pick.upgrade(), model_hint.upgrade()) else { return };
                 let Some(c) = resolved() else {
                     model.set_text("");
                     model.set_sensitive(false);
@@ -589,9 +603,10 @@ impl Win {
                     cli::Cli::Claude => "e.g. sonnet, opus or haiku. Leave empty for Claude Code's default.",
                     _ => "Leave empty for the tool's default, or type a model name it accepts.",
                 });
-                let (models_list, pick, filling) = (models_list.clone(), pick.clone(), filling.clone());
+                let (models_list, pick, filling) = (models_list.clone(), pick.downgrade(), filling.clone());
                 glib::spawn_future_local(async move {
                     let names = gio::spawn_blocking(move || cli::list_models(c)).await.unwrap_or_default();
+                    let Some(pick) = pick.upgrade() else { return };
                     filling.set(true);
                     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
                     models_list.splice(0, models_list.n_items(), &refs);
@@ -603,12 +618,14 @@ impl Win {
         };
 
         {
-            let (ids, load_models, test_result) = (ids.clone(), load_models.clone(), test_result.clone());
+            let (ids, load_models, test_result) = (ids.clone(), load_models.clone(), test_result.downgrade());
             provider.connect_selected_notify(move |dd| {
                 let sh = shared();
                 sh.settings.borrow_mut().ai.provider = ids[dd.selected() as usize].clone();
                 sh.settings.borrow().save();
-                test_result.set_text("");
+                if let Some(t) = test_result.upgrade() {
+                    t.set_text("");
+                }
                 load_models();
             });
         }
@@ -633,19 +650,21 @@ impl Win {
             });
         }
         {
-            let (model, filling) = (model.clone(), filling.clone());
+            let (model, filling) = (model.downgrade(), filling.clone());
             pick.connect_selected_item_notify(move |dd| {
                 if filling.get() {
                     return;
                 }
+                let Some(model) = model.upgrade() else { return };
                 if let Some(s) = dd.selected_item().and_downcast::<gtk::StringObject>() {
                     model.set_text(&s.string());
                 }
             });
         }
         {
-            let test_result = test_result.clone();
+            let test_result = test_result.downgrade();
             test.connect_clicked(move |b| {
+                let Some(test_result) = test_result.upgrade() else { return };
                 let settings = shared().settings.borrow().ai.clone();
                 let p = match ai::provider_from(&settings) {
                     Ok(p) => p,
@@ -656,7 +675,7 @@ impl Win {
                 };
                 test_result.set_text(&format!("Asking {}…", p.label()));
                 b.set_sensitive(false);
-                let (b, test_result) = (b.clone(), test_result.clone());
+                let (b, test_result) = (b.downgrade(), test_result.downgrade());
                 glib::spawn_future_local(async move {
                     let label = p.label();
                     let res = gio::spawn_blocking(move || {
@@ -664,6 +683,8 @@ impl Win {
                     })
                     .await
                     .unwrap_or_else(|_| Err("failed".into()));
+                    // The dialog may have been closed while waiting.
+                    let (Some(b), Some(test_result)) = (b.upgrade(), test_result.upgrade()) else { return };
                     b.set_sensitive(true);
                     test_result.set_text(&match res {
                         Ok(_) => format!("{label} works."),
@@ -675,7 +696,7 @@ impl Win {
 
         // Find the installed tools (and their versions) off the UI thread.
         {
-            let (found, installed, load_models) = (found.clone(), installed.clone(), load_models.clone());
+            let (found, installed, load_models) = (found.downgrade(), installed.clone(), load_models.clone());
             glib::spawn_future_local(async move {
                 let rows = gio::spawn_blocking(|| {
                     cli::Cli::ALL
@@ -686,6 +707,7 @@ impl Win {
                 .await
                 .unwrap_or_default();
                 *installed.borrow_mut() = rows.iter().map(|(c, _)| *c).collect();
+                let Some(found) = found.upgrade() else { return };
                 found.set_text(&if rows.is_empty() {
                     "None found. Install Claude Code, OpenCode, Codex or Gemini CLI and sign in to it once in a terminal.".to_string()
                 } else {
@@ -747,11 +769,12 @@ fn plan_row(text: &str, reason: &str, editor: Option<&gtk::Entry>) -> (gtk::Box,
 
 /// Keep the OK button's label in step with the ticked rows.
 fn update_count(ok: &gtk::Button, checks: &[gtk::CheckButton], verb: &'static str, word: &'static str) {
-    let all = Rc::new(checks.to_vec());
+    let all: Rc<Vec<_>> = Rc::new(checks.iter().map(|c| c.downgrade()).collect());
     for c in checks {
-        let (ok, all) = (ok.clone(), all.clone());
+        let (ok, all) = (ok.downgrade(), all.clone());
         c.connect_toggled(move |_| {
-            let n = all.iter().filter(|c| c.is_active()).count();
+            let Some(ok) = ok.upgrade() else { return };
+            let n = all.iter().filter_map(|c| c.upgrade()).filter(|c| c.is_active()).count();
             ok.set_label(&format!("{verb} {}", plural(n, word)));
             ok.set_sensitive(n > 0);
         });
@@ -867,19 +890,27 @@ impl AiDialog {
         bx.append(&scroll);
         let buttons = gtk::Box::builder().spacing(8).halign(gtk::Align::End).margin_top(8).build();
         let close = gtk::Button::with_label("Close");
+        // Handlers hold the window weakly: a strong ref from inside it would
+        // keep the whole dialog alive after it closes.
         {
-            let w = window.clone();
-            close.connect_clicked(move |_| w.destroy());
+            let w = window.downgrade();
+            close.connect_clicked(move |_| {
+                if let Some(w) = w.upgrade() {
+                    w.destroy();
+                }
+            });
         }
         buttons.append(&close);
         bx.append(&buttons);
         window.set_child(Some(&bx));
         let keys = gtk::EventControllerKey::new();
         {
-            let w = window.clone();
+            let w = window.downgrade();
             keys.connect_key_pressed(move |_, key, _, _| {
                 if key == gdk::Key::Escape {
-                    w.destroy();
+                    if let Some(w) = w.upgrade() {
+                        w.destroy();
+                    }
                     glib::Propagation::Stop
                 } else {
                     glib::Propagation::Proceed
@@ -921,5 +952,35 @@ mod tests {
         assert!(m.starts_with("<b>Title</b>\n  •  <b>bold</b>"));
         assert!(m.contains("&lt;tag&gt; &amp;"));
         assert!(m.ends_with("2 * 3 = <i>six</i>"), "{m}");
+    }
+}
+#[cfg(test)]
+mod leak_tests {
+    use super::*;
+
+    /// A closed AI dialog must be freed, with its buttons and rows. Needs a
+    /// display (e.g. `xvfb-run cargo test`); skipped without one.
+    #[test]
+    fn closed_dialogs_are_freed() {
+        if gtk::init().is_err() {
+            eprintln!("no display; skipping");
+            return;
+        }
+        let parent = gtk::Window::new();
+        let d = AiDialog::new(&parent, "t", "s");
+        let ok = d.add_ok("x");
+        let (row, check) = plan_row("a", "b", Some(&gtk::Entry::new()));
+        update_count(&ok, std::slice::from_ref(&check), "Move", "item");
+        d.set_content(&row);
+        let (win, okw, cw) = (d.window.downgrade(), ok.downgrade(), check.downgrade());
+        drop((ok, row, check));
+        d.present();
+        d.window.destroy();
+        drop(d);
+        for _ in 0..50 {
+            glib::MainContext::default().iteration(false);
+        }
+        assert!(win.upgrade().is_none() && okw.upgrade().is_none() && cw.upgrade().is_none());
+        parent.destroy();
     }
 }
