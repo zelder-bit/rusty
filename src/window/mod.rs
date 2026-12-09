@@ -12,6 +12,7 @@
 mod actions;
 mod app_actions;
 mod ai;
+mod ai_settings;
 mod banner;
 mod chats;
 mod clipboard;

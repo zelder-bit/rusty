@@ -9,6 +9,7 @@ mod dbus;
 mod dialog;
 mod fileops;
 mod integration;
+mod markdown;
 mod settings;
 mod style;
 mod updates;

@@ -1,15 +1,17 @@
 //! AI actions in the window: "Ask AI" about a folder (summarize, explain,
-//! tidy up), smart rename, natural-language search, and the AI Settings
-//! dialog. The work itself lives in `crate::ai`; this file is the UI.
+//! tidy up), smart rename and natural-language search. The work itself lives
+//! in `crate::ai`; this file is the UI. The AI Settings dialog is in
+//! `ai_settings.rs`.
 
 use super::{Select, Win, plural};
-use crate::ai::{self, Provider, cli, context, plan, search};
+use crate::ai::{self, Provider, context, plan, search};
 use crate::dialog::{self, DialogSpec, ScrollDialog};
 use crate::fileops;
+use crate::markdown;
 use crate::shared;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -458,7 +460,7 @@ impl Win {
     fn show_answer(&self, title: &str, text: &str) {
         let d = ScrollDialog::new(&self.window, title, "");
         let l = gtk::Label::builder().xalign(0.0).yalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).selectable(true).build();
-        let markup = markdown_to_pango(text);
+        let markup = markdown::to_pango(text);
         if pango::parse_markup(&markup, '\0').is_ok() {
             l.set_markup(&markup);
         } else {
@@ -478,231 +480,6 @@ impl Win {
             close.grab_focus();
         }
     }
-
-    // ------------------------------------------------------------ settings
-
-    fn ai_settings(self: &Rc<Self>) {
-        let d = ScrollDialog::new(
-            &self.window,
-            "AI Settings",
-            "Rusty uses the AI tool you already have installed and signed in to. It only asks the AI \
-             for suggestions; Rusty shows you every change and makes it itself.",
-        );
-        d.window.set_default_size(620, 640);
-        let bx = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        bx.add_css_class("ai-settings");
-
-        bx.append(&gtk::Label::builder().label("AI tool").xalign(0.0).build());
-        let ids: Vec<String> = std::iter::once("auto".to_string())
-            .chain(cli::Cli::ALL.iter().map(|c| ai::ProviderKind::Cli(*c).id()))
-            .collect();
-        let labels: Vec<String> = std::iter::once("Automatic (first one found)".to_string())
-            .chain(cli::Cli::ALL.iter().map(|c| c.label().to_string()))
-            .collect();
-        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let provider = gtk::DropDown::from_strings(&label_refs);
-        let current = shared().settings.borrow().ai.provider.clone();
-        provider.set_selected(ids.iter().position(|i| *i == current).unwrap_or(0) as u32);
-        bx.append(&provider);
-
-        let found = gtk::Label::builder().xalign(0.0).wrap(true).build();
-        found.add_css_class("dialog-body");
-        found.set_text("Looking for installed tools…");
-        bx.append(&found);
-
-        bx.append(&gtk::Label::builder().label("Model").xalign(0.0).margin_top(6).build());
-        let model_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let model = gtk::Entry::builder().hexpand(true).placeholder_text("The tool's default model").build();
-        let models_list = gtk::StringList::new(&[]);
-        let pick = gtk::DropDown::builder().model(&models_list).enable_search(true).tooltip_text("Models this tool offers").build();
-        pick.set_expression(Some(gtk::PropertyExpression::new(gtk::StringObject::static_type(), None::<gtk::Expression>, "string")));
-        model_row.append(&model);
-        model_row.append(&pick);
-        bx.append(&model_row);
-        let model_hint = gtk::Label::builder().xalign(0.0).wrap(true).build();
-        model_hint.add_css_class("dialog-body");
-        bx.append(&model_hint);
-
-        let test_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        test_row.set_margin_top(6);
-        let test = gtk::Button::with_label("Test");
-        let test_result = gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build();
-        test_result.add_css_class("dialog-body");
-        test_row.append(&test);
-        test_row.append(&test_result);
-        bx.append(&test_row);
-
-        let note = gtk::Label::builder()
-            .label(
-                "What's sent: for Summarize, Explain and Tidy Up, the folder's file names, types, sizes and dates \
-                 plus the first few hundred characters of small text files; for Smart Rename, the same for the \
-                 chosen files; for Search, only your words. Claude Code: on Pro/Max plans these requests use \
-                 the separate Agent SDK credit, then API rates.",
-            )
-            .xalign(0.0)
-            .wrap(true)
-            .margin_top(10)
-            .build();
-        note.add_css_class("dialog-body");
-        note.add_css_class("ai-note");
-        bx.append(&note);
-        d.set_content(&bx);
-
-        // Which provider id is picked ("auto" resolves to the first installed one).
-        let ids = Rc::new(ids);
-        let installed: Rc<RefCell<Vec<cli::Cli>>> = Rc::new(RefCell::new(vec![]));
-        let resolved = {
-            let ids = ids.clone();
-            let installed = installed.clone();
-            let provider = provider.clone();
-            Rc::new(move || -> Option<cli::Cli> {
-                let id = &ids[provider.selected() as usize];
-                if id == "auto" {
-                    installed.borrow().first().copied()
-                } else {
-                    // An API provider (later) has no CLI to list models for.
-                    ai::ProviderKind::from_id(id).map(|ai::ProviderKind::Cli(c)| c)
-                }
-            })
-        };
-        let filling = Rc::new(Cell::new(false));
-        let load_models = {
-            let (model, models_list, pick, model_hint, filling, resolved) =
-                (model.clone(), models_list.clone(), pick.clone(), model_hint.clone(), filling.clone(), resolved.clone());
-            Rc::new(move || {
-                let Some(c) = resolved() else {
-                    model.set_text("");
-                    model.set_sensitive(false);
-                    model_hint.set_text("");
-                    return;
-                };
-                model.set_sensitive(true);
-                let key = ai::ProviderKind::Cli(c).id();
-                filling.set(true);
-                model.set_text(shared().settings.borrow().ai.models.get(&key).map(String::as_str).unwrap_or(""));
-                models_list.splice(0, models_list.n_items(), &[]);
-                pick.set_sensitive(false);
-                filling.set(false);
-                model_hint.set_text(match c {
-                    cli::Cli::OpenCode => "Any model you've set up in OpenCode, as provider/model (e.g. deepseek/deepseek-chat).",
-                    cli::Cli::Claude => "e.g. sonnet, opus or haiku. Leave empty for Claude Code's default.",
-                    _ => "Leave empty for the tool's default, or type a model name it accepts.",
-                });
-                let (models_list, pick, filling) = (models_list.clone(), pick.clone(), filling.clone());
-                glib::spawn_future_local(async move {
-                    let names = gio::spawn_blocking(move || cli::list_models(c)).await.unwrap_or_default();
-                    filling.set(true);
-                    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                    models_list.splice(0, models_list.n_items(), &refs);
-                    pick.set_selected(gtk::INVALID_LIST_POSITION);
-                    pick.set_sensitive(!names.is_empty());
-                    filling.set(false);
-                });
-            })
-        };
-
-        {
-            let (ids, load_models, test_result) = (ids.clone(), load_models.clone(), test_result.clone());
-            provider.connect_selected_notify(move |dd| {
-                let sh = shared();
-                sh.settings.borrow_mut().ai.provider = ids[dd.selected() as usize].clone();
-                sh.settings.borrow().save();
-                test_result.set_text("");
-                load_models();
-            });
-        }
-        {
-            let (resolved, filling) = (resolved.clone(), filling.clone());
-            model.connect_changed(move |e| {
-                if filling.get() {
-                    return;
-                }
-                let Some(c) = resolved() else { return };
-                let sh = shared();
-                let key = ai::ProviderKind::Cli(c).id();
-                let text = e.text().trim().to_string();
-                let mut s = sh.settings.borrow_mut();
-                if text.is_empty() {
-                    s.ai.models.remove(&key);
-                } else {
-                    s.ai.models.insert(key, text);
-                }
-                drop(s);
-                sh.settings.borrow().save();
-            });
-        }
-        {
-            let (model, filling) = (model.clone(), filling.clone());
-            pick.connect_selected_item_notify(move |dd| {
-                if filling.get() {
-                    return;
-                }
-                if let Some(s) = dd.selected_item().and_downcast::<gtk::StringObject>() {
-                    model.set_text(&s.string());
-                }
-            });
-        }
-        {
-            let test_result = test_result.clone();
-            test.connect_clicked(move |b| {
-                let settings = shared().settings.borrow().ai.clone();
-                let p = match ai::provider_from(&settings) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        test_result.set_text(&e);
-                        return;
-                    }
-                };
-                test_result.set_text(&format!("Asking {}…", p.label()));
-                b.set_sensitive(false);
-                let (b, test_result) = (b.clone(), test_result.clone());
-                glib::spawn_future_local(async move {
-                    let label = p.label();
-                    let res = gio::spawn_blocking(move || {
-                        p.ask("This is a connection test. Reply with {\"ok\": true}.", &cli::ping_schema())
-                    })
-                    .await
-                    .unwrap_or_else(|_| Err("failed".into()));
-                    b.set_sensitive(true);
-                    test_result.set_text(&match res {
-                        Ok(_) => format!("{label} works."),
-                        Err(e) => e,
-                    });
-                });
-            });
-        }
-
-        // Find the installed tools (and their versions) off the UI thread.
-        {
-            let (found, installed, load_models) = (found.clone(), installed.clone(), load_models.clone());
-            glib::spawn_future_local(async move {
-                let rows = gio::spawn_blocking(|| {
-                    cli::Cli::ALL
-                        .into_iter()
-                        .filter_map(|c| c.find().map(|_| (c, cli::version(c).unwrap_or_default())))
-                        .collect::<Vec<_>>()
-                })
-                .await
-                .unwrap_or_default();
-                *installed.borrow_mut() = rows.iter().map(|(c, _)| *c).collect();
-                found.set_text(&if rows.is_empty() {
-                    "None found. Install Claude Code, OpenCode, Codex or Gemini CLI and sign in to it once in a terminal.".to_string()
-                } else {
-                    let list: Vec<String> = rows
-                        .iter()
-                        .map(|(c, v)| if v.is_empty() { c.label().to_string() } else { format!("{} {}", c.label(), short_version(v)) })
-                        .collect();
-                    format!("Found: {}", list.join(", "))
-                });
-                load_models();
-            });
-        }
-        d.present();
-    }
-}
-
-fn short_version(v: &str) -> &str {
-    v.split_whitespace().find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit())).unwrap_or(v)
 }
 
 /// Every name in `dir` (for clash checks).
@@ -778,66 +555,4 @@ fn hit_row(c: &search::Candidate, root: &Path) -> gtk::Box {
     text.append(&m);
     row.append(&text);
     row
-}
-
-/// Light Markdown (headings, bullets, **bold**, `code`) as Pango markup.
-fn markdown_to_pango(md: &str) -> String {
-    let mut out = vec![];
-    for line in md.lines() {
-        let t = line.trim_start();
-        let (prefix, rest, heading) = if let Some(h) = t.strip_prefix("### ").or(t.strip_prefix("## ")).or(t.strip_prefix("# ")) {
-            ("", h, true)
-        } else if let Some(b) = t.strip_prefix("- ").or(t.strip_prefix("* ")) {
-            ("  •  ", b, false)
-        } else {
-            ("", line, false)
-        };
-        let mut s = String::new();
-        let esc = glib::markup_escape_text(rest).to_string();
-        let mut bold = false;
-        let mut italic = false;
-        let mut code = false;
-        let mut chars = esc.chars().peekable();
-        while let Some(ch) = chars.next() {
-            if ch == '*' && chars.peek() == Some(&'*') && !code {
-                chars.next();
-                s.push_str(if bold { "</b>" } else { "<b>" });
-                bold = !bold;
-            } else if ch == '*' && !code && (italic || chars.peek().is_some_and(|c| !c.is_whitespace())) {
-                s.push_str(if italic { "</i>" } else { "<i>" });
-                italic = !italic;
-            } else if ch == '`' {
-                s.push_str(if code { "</tt>" } else { "<tt>" });
-                code = !code;
-            } else {
-                s.push(ch);
-            }
-        }
-        // Close what's still open, innermost first.
-        if code {
-            s.push_str("</tt>");
-        }
-        if italic {
-            s.push_str("</i>");
-        }
-        if bold {
-            s.push_str("</b>");
-        }
-        out.push(if heading { format!("<b>{s}</b>") } else { format!("{prefix}{s}") });
-    }
-    out.join("\n")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn markdown_becomes_valid_markup() {
-        let m = markdown_to_pango("# Title\n- **bold** and `code` <tag> & more\nplain **unclosed *it\n2 * 3 = *six*");
-        assert!(pango::parse_markup(&m, '\0').is_ok(), "{m}");
-        assert!(m.starts_with("<b>Title</b>\n  •  <b>bold</b>"));
-        assert!(m.contains("&lt;tag&gt; &amp;"));
-        assert!(m.ends_with("2 * 3 = <i>six</i>"), "{m}");
-    }
 }
