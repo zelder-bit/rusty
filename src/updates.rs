@@ -5,7 +5,7 @@
 //! source tarball otherwise, and runs the `install.sh` inside it with the
 //! same prefix Rusty is installed under. No git clone is needed.
 //!
-//! Uses the system `curl`, `tar` and `sha256sum` (present on practically every
+//! Uses the system `curl` and `tar` (present on practically every
 //! XFCE install) so Rusty doesn't need its own HTTP/TLS stack.
 
 use gtk::glib;
@@ -156,16 +156,6 @@ fn run(cmd: &mut Command, what: &str) -> Result<String, String> {
     Err(format!("{what} failed: {}", tail.join("\n")))
 }
 
-fn download(url: &str, to: &Path) -> Result<(), String> {
-    let out = Command::new("curl")
-        .args(["-fsSL", "--max-time", "600", "-o"])
-        .arg(to)
-        .arg(url)
-        .output()
-        .map_err(|_| "curl isn't installed".to_string())?;
-    if out.status.success() { Ok(()) } else { Err(format!("Download failed: {}", curl_error(&out.stderr))) }
-}
-
 /// Blocking: download `rel` and install it over this copy. Returns the
 /// path of the installed binary.
 pub fn install(rel: &Release) -> Result<PathBuf, String> {
@@ -186,13 +176,12 @@ pub fn install(rel: &Release) -> Result<PathBuf, String> {
     let tarball = work.join("rusty.tar.gz");
 
     if let Some((url, sha_url)) = &rel.binary {
-        download(url, &tarball)?;
+        crate::net::download(url, &tarball, None, None)?;
         let sums = work.join("rusty.tar.gz.sha256");
-        download(sha_url, &sums)?;
+        crate::net::download(sha_url, &sums, Some(4096), None)?;
         let expected = std::fs::read_to_string(&sums).unwrap_or_default();
         let expected = expected.split_whitespace().next().unwrap_or("").to_lowercase();
-        let actual = run(Command::new("sha256sum").arg(&tarball), "sha256sum")?;
-        let actual = actual.split_whitespace().next().unwrap_or("").to_lowercase();
+        let actual = crate::net::sha256_file(&tarball)?;
         if expected.len() != 64 || expected != actual {
             return Err("The download didn't match its checksum, so it wasn't installed.".into());
         }
@@ -204,7 +193,7 @@ pub fn install(rel: &Release) -> Result<PathBuf, String> {
                  Install Rust from https://rustup.rs and try again."
                 .into());
         }
-        download(url, &tarball)?;
+        crate::net::download(url, &tarball, None, None)?;
     } else {
         return Err("The release has nothing to download.".into());
     }

@@ -2,9 +2,11 @@
 //! which search to use, with the download of the built-in one.
 
 use super::Win;
-use crate::ai::{self, cli, embed};
+use crate::ai::embed::install;
+use crate::ai::{self, cli};
+use crate::net::Progress;
 use crate::dialog::ScrollDialog;
-use crate::settings::AiSettings;
+use crate::settings::{AiSettings, SearchMode};
 use crate::shared;
 
 use gtk::{gio, glib, prelude::*};
@@ -16,7 +18,7 @@ use std::sync::atomic::Ordering;
 thread_local! {
     /// The running download of the built-in search, if any. It outlives the
     /// dialog, so reopening it shows the same progress.
-    static DOWNLOAD: RefCell<Option<Arc<embed::Progress>>> = const { RefCell::new(None) };
+    static DOWNLOAD: RefCell<Option<Arc<Progress>>> = const { RefCell::new(None) };
 }
 
 impl Win {
@@ -303,13 +305,13 @@ struct SearchSection {
 }
 
 /// Search modes, as stored in the settings, in the order of the drop-down.
-const SEARCH_MODES: [&str; 3] = ["auto", "builtin", "ai"];
+const SEARCH_MODES: [SearchMode; 3] = [SearchMode::Auto, SearchMode::Builtin, SearchMode::Ai];
 
 impl SearchSection {
     fn build(bx: &gtk::Box) -> Rc<Self> {
         bx.append(&gtk::Label::builder().label("Search").xalign(0.0).margin_top(14).build());
         let mode = gtk::DropDown::from_strings(&["Automatic (built-in once downloaded)", "Built-in (offline)", "The AI tool above"]);
-        let current = shared().settings.borrow().ai.search.clone();
+        let current = shared().settings.borrow().ai.search;
         mode.set_selected(SEARCH_MODES.iter().position(|m| *m == current).unwrap_or(0) as u32);
         bx.append(&mode);
         let status = gtk::Label::builder().xalign(0.0).wrap(true).build();
@@ -331,7 +333,7 @@ impl SearchSection {
     fn connect(self: &Rc<Self>) {
         self.mode.connect_selected_notify(|dd| {
             let mode = SEARCH_MODES[(dd.selected() as usize).min(SEARCH_MODES.len() - 1)];
-            update_ai(|ai| ai.search = mode.to_string());
+            update_ai(|ai| ai.search = mode);
         });
         let w = Rc::downgrade(self);
         self.download.connect_clicked(move |_| {
@@ -342,7 +344,7 @@ impl SearchSection {
         let w = Rc::downgrade(self);
         self.remove.connect_clicked(move |_| {
             let Some(s) = w.upgrade() else { return };
-            match embed::remove() {
+            match install::remove() {
                 Ok(()) => s.refresh(),
                 Err(e) => s.status.set_text(&e),
             }
@@ -357,7 +359,7 @@ impl SearchSection {
     /// Show what's on disk, or the running download.
     fn refresh(self: &Rc<Self>) {
         let downloading = DOWNLOAD.with_borrow(|d| d.clone());
-        let installed = embed::installed();
+        let installed = install::installed();
         self.download.set_visible(!installed && downloading.is_none());
         self.remove.set_visible(installed && downloading.is_none());
         self.bar.set_visible(downloading.is_some());
@@ -369,14 +371,20 @@ impl SearchSection {
             self.status.set_text(&format!(
                 "Downloaded ({} on disk). Finds files by what their names mean, in over 100 languages, with \
                  nothing sent anywhere. The first search of a big folder reads all its names; later ones are quick.",
-                glib::format_size(embed::disk_usage())
+                glib::format_size(install::disk_usage())
             ));
         } else {
-            self.status.set_text(&format!(
-                "Not downloaded. A one-time download of {}: IBM's Granite Embedding model (Apache-2.0, from Hugging Face) \
-                 and Microsoft's ONNX Runtime (MIT, from GitHub). Until then, search uses the AI tool.",
-                glib::format_size(embed::download_size())
-            ));
+            match install::download_size() {
+                Ok(size) => self.status.set_text(&format!(
+                    "Not downloaded. A one-time download of {}: IBM's Granite Embedding model (Apache-2.0, from Hugging Face) \
+                     and Microsoft's ONNX Runtime (MIT, from GitHub). Until then, search uses the AI tool.",
+                    glib::format_size(size)
+                )),
+                Err(e) => {
+                    self.status.set_text(&e);
+                    self.download.set_visible(false);
+                }
+            }
         }
     }
 
@@ -384,12 +392,12 @@ impl SearchSection {
         if DOWNLOAD.with_borrow(|d| d.is_some()) {
             return;
         }
-        let progress = Arc::new(embed::Progress::default());
+        let progress = Arc::new(Progress::default());
         DOWNLOAD.set(Some(progress.clone()));
         self.refresh();
         let w = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let res = gio::spawn_blocking(move || embed::install(&progress))
+            let res = gio::spawn_blocking(move || install::install(&progress))
                 .await
                 .unwrap_or_else(|_| Err(String::from("The download failed")));
             DOWNLOAD.set(None);
@@ -404,13 +412,12 @@ impl SearchSection {
     /// Update the bar while the download runs and this dialog is open.
     fn poll(self: &Rc<Self>) {
         let w = Rc::downgrade(self);
-        let total = embed::download_size().max(1) as f64;
         glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
             let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
             let Some(p) = DOWNLOAD.with_borrow(|d| d.clone()) else { return glib::ControlFlow::Break };
-            let done = p.done.load(Ordering::Relaxed) as f64;
-            s.bar.set_fraction((done / total).clamp(0.0, 1.0));
-            s.bar.set_text(Some(&format!("{} of {}", glib::format_size(done as u64), glib::format_size(total as u64))));
+            let (done, total) = (p.done.load(Ordering::Relaxed) as u64, p.total.load(Ordering::Relaxed).max(1) as u64);
+            s.bar.set_fraction((done as f64 / total as f64).clamp(0.0, 1.0));
+            s.bar.set_text(Some(&format!("{} of {}", glib::format_size(done), glib::format_size(total))));
             glib::ControlFlow::Continue
         });
     }

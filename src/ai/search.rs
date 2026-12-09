@@ -15,8 +15,7 @@ use gtk::{gio, glib};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::net::Progress;
 
 /// How deep and how much of the tree a search looks at.
 pub const MAX_DEPTH: usize = 8;
@@ -41,8 +40,11 @@ pub struct Hit {
 }
 
 /// Orders candidates for a request; drops the ones that don't fit.
+/// The seam between the two searches: the AI tool's filter and the
+/// built-in model.
 pub trait Ranker: Send {
-    fn rank(&self, candidates: Vec<Candidate>) -> Result<Vec<Hit>, String>;
+    /// Blocking. Long rankers report to `progress` and stop when it's cancelled.
+    fn rank(&self, candidates: Vec<Candidate>, progress: &Progress) -> Result<Vec<Hit>, String>;
 }
 
 /// Every file and folder under `root`, skipping hidden ones (unless asked)
@@ -146,18 +148,23 @@ pub fn query_prompt(request: &str, folder: &str, today: &str) -> String {
     )
 }
 
-/// The type, date and size parts of a [`Query`], ready to test candidates.
+/// Which items fit, by type, date and size. Built from the AI tool's [`Query`]
+/// or by `words::parse`.
+#[derive(Default, Debug, Clone, PartialEq)]
 pub struct Filter {
-    exts: Vec<String>,
-    kinds: Vec<Kind>,
-    after: Option<u64>,
-    before: Option<u64>,
-    min_size: Option<u64>,
-    max_size: Option<u64>,
+    /// Lower-case extensions without the dot; empty = any.
+    pub exts: Vec<String>,
+    /// Empty = any.
+    pub kinds: Vec<Kind>,
+    /// Unix seconds: modified at or after `after`, and before `before`.
+    pub after: Option<u64>,
+    pub before: Option<u64>,
+    pub min_size: Option<u64>,
+    pub max_size: Option<u64>,
 }
 
 impl Filter {
-    pub fn new(q: &Query) -> Self {
+    pub fn from_query(q: &Query) -> Self {
         Self {
             exts: q.extensions.iter().map(|e| e.trim().trim_start_matches('.').to_lowercase()).filter(|e| !e.is_empty()).collect(),
             kinds: q.kinds.iter().filter_map(|k| KINDS.iter().find(|(n, _)| n == k).map(|(_, kind)| *kind)).collect(),
@@ -200,24 +207,31 @@ fn finish(mut hits: Vec<Hit>) -> Vec<Hit> {
     hits
 }
 
+/// The AI tool's search: its filter, plus name words of which one must match.
 pub struct FilterRanker {
-    pub query: Query,
+    filter: Filter,
+    terms: Vec<String>,
+}
+
+impl FilterRanker {
+    pub fn new(q: &Query) -> Self {
+        let terms = q.name_terms.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+        Self { filter: Filter::from_query(q), terms }
+    }
 }
 
 impl Ranker for FilterRanker {
-    fn rank(&self, candidates: Vec<Candidate>) -> Result<Vec<Hit>, String> {
-        let filter = Filter::new(&self.query);
-        let terms: Vec<String> = self.query.name_terms.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+    fn rank(&self, candidates: Vec<Candidate>, _: &Progress) -> Result<Vec<Hit>, String> {
         let hits = candidates
             .into_iter()
-            .filter(|c| filter.keeps(c))
+            .filter(|c| self.filter.keeps(c))
             .filter_map(|c| {
                 let name = c.path.file_name()?.to_string_lossy().to_lowercase();
                 let rel = c.rel.to_lowercase();
                 let mut score = 0.0;
-                if !terms.is_empty() {
-                    let in_name = terms.iter().filter(|t| name.contains(t.as_str())).count();
-                    let in_path = terms.iter().filter(|t| rel.contains(t.as_str())).count();
+                if !self.terms.is_empty() {
+                    let in_name = self.terms.iter().filter(|t| name.contains(t.as_str())).count();
+                    let in_path = self.terms.iter().filter(|t| rel.contains(t.as_str())).count();
                     if in_path == 0 {
                         return None;
                     }
@@ -233,74 +247,54 @@ impl Ranker for FilterRanker {
 // ------------------------------------------------------------ the built-in ranker
 
 /// How far below the best match a hit may score and still be shown. The
-/// model's scores sit close together (unrelated names score ~0.75, good
-/// matches ~0.87), so the cut is relative to the best one.
+/// model's scores sit close together (unrelated names score ~0.72, good
+/// matches ~0.85), so the cut is relative to the best one.
 const SCORE_SPREAD: f32 = 0.07;
+/// Added when a word of the request is literally in the name.
+const WORD_BONUS: f32 = 0.03;
 /// At most this many results by meaning; past that it's guesswork.
 const MAX_SEMANTIC_HITS: usize = 200;
 
-/// Shared with the UI while a search runs: names read so far, and how many
-/// need reading (0 while the folder is still being walked).
-#[derive(Default)]
-pub struct SearchProgress {
-    pub done: AtomicUsize,
-    pub total: AtomicUsize,
-}
-
+/// The built-in search: the filter `words::parse` read, then the model ranks
+/// what's left by how close its meaning is to `topic`.
 pub struct EmbeddingRanker {
-    pub query: Query,
+    pub filter: Filter,
     /// What's left of the request after types and dates; may be empty.
     pub topic: String,
-    pub progress: Arc<SearchProgress>,
 }
 
 impl Ranker for EmbeddingRanker {
-    fn rank(&self, candidates: Vec<Candidate>) -> Result<Vec<Hit>, String> {
-        let filter = Filter::new(&self.query);
-        let cands: Vec<Candidate> = candidates.into_iter().filter(|c| filter.keeps(c)).collect();
+    fn rank(&self, candidates: Vec<Candidate>, progress: &Progress) -> Result<Vec<Hit>, String> {
+        let cands: Vec<Candidate> = candidates.into_iter().filter(|c| self.filter.keeps(c)).collect();
         if self.topic.trim().is_empty() {
             // Only a type or a date: everything that fits, newest first.
             return Ok(finish(cands.into_iter().map(|c| Hit { candidate: c, score: 0.0 }).collect()));
         }
-        let index = embed::Index::open()?;
-        let mut vectors = index.lookup(&cands)?;
-        let missing: Vec<usize> = (0..cands.len()).filter(|&i| vectors[i].is_none()).collect();
-        let mut model = embed::Embedder::load()?;
-        let query = model.embed(std::slice::from_ref(&self.topic), &|_| {})?.pop().ok_or("The search model gave no answer")?;
-        self.progress.total.store(missing.len(), Ordering::Relaxed);
-        // In slices, so a failed search keeps what it read.
-        for part in missing.chunks(512) {
-            let texts: Vec<String> = part.iter().map(|&i| embed::text_for(&cands[i])).collect();
-            let base = self.progress.done.load(Ordering::Relaxed);
-            let got = model.embed(&texts, &|n| self.progress.done.store(base + n, Ordering::Relaxed))?;
-            let pairs: Vec<(&Candidate, &Vec<f32>)> = part.iter().map(|&i| &cands[i]).zip(got.iter()).collect();
-            index.store(&pairs)?;
-            for (&i, v) in part.iter().zip(got) {
-                vectors[i] = Some(v);
-            }
-        }
-        drop(model);
-        index.prune();
-        let words: Vec<String> = self.topic.split_whitespace().map(str::to_lowercase).filter(|w| w.chars().count() >= 3).collect();
-        let mut hits: Vec<Hit> = cands
-            .into_iter()
-            .zip(vectors)
-            .filter_map(|(c, v)| {
-                let mut score = embed::dot(&query, &v?);
-                // A literal word of the request in the name is a strong hint.
-                let name = c.path.file_name()?.to_string_lossy().to_lowercase();
-                if words.iter().any(|w| name.contains(w.as_str())) {
-                    score += 0.03;
-                }
-                Some(Hit { candidate: c, score })
-            })
-            .collect();
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        let best = hits.first().map(|h| h.score).unwrap_or(0.0);
-        hits.retain(|h| h.score >= best - SCORE_SPREAD);
-        hits.truncate(MAX_SEMANTIC_HITS);
-        Ok(hits)
+        let (query, vectors) = embed::vectors(&self.topic, &cands, progress)?;
+        Ok(score(&query, &self.topic, cands, vectors))
     }
+}
+
+/// Rank `cands` by their vectors' closeness to `query` (an empty vector:
+/// not read, left out), with a small bonus for a literal word of `topic` in
+/// the name; keep those within `SCORE_SPREAD` of the best.
+fn score(query: &[f32], topic: &str, cands: Vec<Candidate>, vectors: Vec<Vec<f32>>) -> Vec<Hit> {
+    let words: Vec<String> = topic.split_whitespace().map(str::to_lowercase).filter(|w| w.chars().count() >= 3).collect();
+    let mut hits: Vec<Hit> = cands
+        .into_iter()
+        .zip(vectors)
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(c, v)| {
+            let name = c.path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let bonus = if words.iter().any(|w| name.contains(w.as_str())) { WORD_BONUS } else { 0.0 };
+            Hit { score: embed::dot(query, &v) + bonus, candidate: c }
+        })
+        .collect();
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let best = hits.first().map(|h| h.score).unwrap_or(0.0);
+    hits.retain(|h| h.score >= best - SCORE_SPREAD);
+    hits.truncate(MAX_SEMANTIC_HITS);
+    hits
 }
 
 #[cfg(test)]
@@ -321,17 +315,30 @@ mod tests {
             cand("invoice.docx", Kind::Document, day("2026-12-04")),
             cand("holiday.pdf", Kind::Pdf, day("2026-12-04")),
         ];
-        let r = FilterRanker {
-            query: Query {
-                name_terms: vec!["invoice".into(), "Rechnung".into()],
-                extensions: vec![".PDF".into()],
-                modified_after: Some("2026-12-02".into()),
-                modified_before: Some("2026-12-08".into()),
-                ..Default::default()
-            },
-        };
-        let hits: Vec<String> = r.rank(c).unwrap().into_iter().map(|h| h.candidate.rel).collect();
+        let r = FilterRanker::new(&Query {
+            name_terms: vec!["invoice".into(), "Rechnung".into()],
+            extensions: vec![".PDF".into()],
+            modified_after: Some("2026-12-02".into()),
+            modified_before: Some("2026-12-08".into()),
+            ..Default::default()
+        });
+        let hits: Vec<String> = r.rank(c, &Progress::default()).unwrap().into_iter().map(|h| h.candidate.rel).collect();
         assert_eq!(hits, vec!["Taxes/Invoice-ACME.pdf", "invoices/scan.pdf"]);
+    }
+
+    #[test]
+    fn scores_by_meaning_with_a_spread() {
+        let unit = |x: f32| {
+            let mut v = vec![0.0; 4];
+            v[0] = x;
+            v[1] = (1.0 - x * x).sqrt();
+            v
+        };
+        let c = vec![cand("far.txt", Kind::Text, 1), cand("near.txt", Kind::Text, 1), cand("invoice-ish.txt", Kind::Text, 1), cand("unread.txt", Kind::Text, 1)];
+        let vecs = vec![unit(0.5), unit(0.95), unit(0.93), vec![]];
+        let hits: Vec<String> = score(&unit(1.0), "invoice", c, vecs).into_iter().map(|h| h.candidate.rel).collect();
+        // The literal word lifts "invoice-ish" past "near"; "far" is out of the spread; "unread" has no vector.
+        assert_eq!(hits, vec!["invoice-ish.txt", "near.txt"]);
     }
 
     #[test]

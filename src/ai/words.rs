@@ -1,286 +1,362 @@
 //! Offline reading of a search request: picks out file types ("PDFs",
 //! "photos") and times ("last week", "in March") so the built-in search can
 //! filter on them, and leaves the topic ("about invoices") for the embedding
-//! model. No AI involved: a small word list, English only for the filters
-//! (the topic itself can be in any language the model knows).
+//! model. No AI involved: a short list of small recognizers, English only for
+//! the filters (the topic itself can be in any language the model knows).
 
-use super::search::Query;
+use super::search::Filter;
+use crate::fileops::Kind;
 use gtk::glib;
 
-/// Words that name a kind of item, and the `search::KINDS` id they mean.
-const KIND_WORDS: &[(&[&str], &str)] = &[
-    (&["pdf", "pdfs"], "pdf"),
-    (&["photo", "photos", "image", "images", "picture", "pictures", "pic", "pics", "screenshot", "screenshots"], "image"),
-    (&["video", "videos", "movie", "movies", "clip", "clips", "film", "films"], "video"),
-    (&["song", "songs", "music", "audio", "track", "tracks", "recording", "recordings"], "audio"),
-    (&["document", "documents", "doc", "docs"], "document"),
-    (&["spreadsheet", "spreadsheets", "sheet", "sheets", "excel"], "spreadsheet"),
-    (&["presentation", "presentations", "slides", "slideshow", "powerpoint"], "presentation"),
-    (&["archive", "archives", "zip", "zips", "tarball", "tarballs"], "archive"),
-    (&["code", "script", "scripts", "source"], "code"),
-    (&["folder", "folders", "directory", "directories"], "folder"),
+/// What `parse` found.
+#[derive(Debug, Default)]
+pub struct Parsed {
+    pub filter: Filter,
+    /// The words left for the model; may be empty.
+    pub topic: String,
+    /// One line for above the results, e.g. "PDFs, the last 7 days, about “invoices”".
+    pub explanation: String,
+}
+
+/// Words that name a kind of item.
+const KIND_WORDS: &[(&[&str], Kind)] = &[
+    (&["pdf", "pdfs"], Kind::Pdf),
+    (&["photo", "photos", "image", "images", "picture", "pictures", "pic", "pics", "screenshot", "screenshots"], Kind::Image),
+    (&["video", "videos", "movie", "movies", "clip", "clips", "film", "films"], Kind::Video),
+    (&["song", "songs", "music", "audio", "track", "tracks", "recording", "recordings"], Kind::Audio),
+    (&["document", "documents", "doc", "docs"], Kind::Document),
+    (&["spreadsheet", "spreadsheets", "sheet", "sheets", "excel"], Kind::Spreadsheet),
+    (&["presentation", "presentations", "slides", "slideshow", "powerpoint"], Kind::Presentation),
+    (&["archive", "archives", "zip", "zips", "tarball", "tarballs"], Kind::Archive),
+    (&["code", "script", "scripts", "source"], Kind::Code),
+    (&["folder", "folders", "directory", "directories"], Kind::Folder),
 ];
 
-/// Extensions people type as words ("docx files", ".mp3").
+/// Extensions people type: ".mp3", or "docx files".
 const EXT_WORDS: &[&str] = &[
-    "docx", "doc", "odt", "rtf", "txt", "md", "csv", "xlsx", "xls", "ods", "pptx", "ppt", "odp", "jpg", "jpeg", "png", "gif", "webp", "svg", "heic", "raw",
-    "mp3", "flac", "ogg", "wav", "m4a", "mp4", "mkv", "webm", "mov", "avi", "zip", "tar", "gz", "7z", "rar", "iso", "deb", "rpm", "appimage", "py", "rs", "js",
-    "ts", "sh", "json", "xml", "html", "epub", "torrent",
+    "docx", "doc", "odt", "rtf", "txt", "md", "csv", "xlsx", "xls", "ods", "pptx", "ppt", "odp", "jpg", "jpeg", "png", "gif", "webp", "svg", "heic",
+    "raw", "mp3", "flac", "ogg", "wav", "m4a", "mp4", "mkv", "webm", "mov", "avi", "zip", "tar", "gz", "7z", "rar", "iso", "deb", "rpm", "appimage",
+    "py", "rs", "js", "ts", "sh", "json", "xml", "html", "epub", "torrent",
 ];
 
 /// Words that carry no topic.
 const FILLER: &[&str] = &[
-    "a",
-    "an",
-    "the",
-    "my",
-    "our",
-    "some",
-    "any",
-    "all",
-    "files",
-    "file",
-    "stuff",
-    "things",
-    "from",
-    "about",
-    "with",
-    "of",
-    "on",
-    "in",
-    "for",
-    "to",
-    "that",
-    "which",
-    "where",
-    "are",
-    "is",
-    "were",
-    "was",
-    "i",
-    "me",
-    "find",
-    "show",
-    "search",
-    "look",
-    "looking",
-    "get",
-    "list",
-    "mention",
-    "mentioning",
-    "regarding",
-    "containing",
-    "contain",
-    "contains",
-    "related",
-    "named",
-    "called",
-    "made",
-    "created",
-    "modified",
-    "changed",
-    "edited",
-    "saved",
-    "downloaded",
-    "since",
-    "during",
-    "between",
-    "and",
-    "or",
-    "type",
-    "kind",
-    "ago",
+    "a", "an", "the", "my", "our", "some", "any", "all", "files", "file", "stuff", "things", "from", "about", "with", "of", "on", "in", "for", "to",
+    "that", "which", "where", "are", "is", "were", "was", "i", "me", "find", "show", "search", "look", "looking", "get", "list", "mention",
+    "mentioning", "regarding", "containing", "contain", "contains", "related", "named", "called", "made", "created", "modified", "changed", "edited",
+    "saved", "downloaded", "since", "during", "and", "or", "type", "kind", "may", "might", "can", "could", "have", "has", "had",
 ];
+
+/// Words before a month or year that make it a date ("in May", "since 2024").
+const DATE_PREPS: &[&str] = &["in", "from", "during", "since", "of"];
 
 const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
-/// The filters found in `request`, and what's left as the topic.
-pub fn parse(request: &str, today: &glib::DateTime) -> (Query, String) {
-    let words: Vec<String> = request
-        .split(|c: char| c.is_whitespace() || c == ',' || c == '?' || c == '!')
-        .filter(|w| !w.is_empty())
-        .map(|w| w.trim_matches(|c: char| c == '"' || c == '“' || c == '”' || c == '\'').to_string())
-        .collect();
-    let lower: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
-    let mut used = vec![false; words.len()];
-    let mut q = Query::default();
-    let mut said = vec![];
+/// Months that are also ordinary words, and abbreviations: they only count
+/// next to a preposition or a year.
+const SHY_MONTHS: &[&str] = &["march", "may", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"];
 
-    // Kinds and extensions.
-    for (i, w) in lower.iter().enumerate() {
-        if let Some((_, kind)) = KIND_WORDS.iter().find(|(ws, _)| ws.contains(&w.as_str())) {
-            if !q.kinds.iter().any(|k| k == kind) {
-                q.kinds.push(kind.to_string());
-                said.push(kind_label(kind));
-            }
-            used[i] = true;
-        } else if let Some(ext) = w.strip_prefix('.').filter(|e| EXT_WORDS.contains(e)).or_else(|| EXT_WORDS.contains(&w.as_str()).then_some(w.as_str())) {
-            // "doc" is also a kind word; plain extension words only count with a dot or next to "file(s)".
-            let next_is_file = lower.get(i + 1).is_some_and(|n| n == "file" || n == "files");
-            if w.starts_with('.') || next_is_file || !matches!(ext, "md" | "doc" | "raw" | "iso") {
-                q.extensions.push(ext.to_string());
-                said.push(format!(".{ext}"));
-                used[i] = true;
-            }
-        }
-    }
-    // A "pdf" kind plus a "pdf" extension says the same thing twice.
-    if q.kinds.iter().any(|k| k == "pdf") {
-        q.extensions.retain(|e| e != "pdf");
+enum Found {
+    Kind(Kind),
+    Ext(String),
+    /// Modified in [from, to), with how to say it.
+    Range(glib::DateTime, glib::DateTime, String),
+}
+
+/// The request's words (lower case) and the start of today.
+struct Ctx {
+    words: Vec<String>,
+    today: glib::DateTime,
+}
+
+impl Ctx {
+    fn at(&self, i: usize) -> &str {
+        self.words.get(i).map(String::as_str).unwrap_or("")
     }
 
-    // Times.
-    let day = |d: &glib::DateTime| d.format("%Y-%m-%d").map(|s| s.to_string()).ok();
-    let start_of_day = glib::DateTime::from_local(today.year(), today.month(), today.day_of_month(), 0, 0, 0.0).ok();
-    let mut set_range = |from: Option<glib::DateTime>, to: Option<glib::DateTime>, what: String, idx: &[usize], used: &mut Vec<bool>| {
-        if q.modified_after.is_some() || q.modified_before.is_some() {
-            return;
-        }
-        q.modified_after = from.as_ref().and_then(day);
-        q.modified_before = to.as_ref().and_then(day);
-        said.push(what);
-        for &i in idx {
-            used[i] = true;
-        }
+    fn prev(&self, i: usize) -> &str {
+        if i == 0 { "" } else { self.at(i - 1) }
+    }
+
+    fn tomorrow(&self) -> glib::DateTime {
+        self.today.add_days(1).unwrap_or_else(|_| self.today.clone())
+    }
+
+    /// From `days` days ago to the end of today.
+    fn last_days(&self, days: i32) -> Found {
+        let from = self.today.add_days(-days).unwrap_or_else(|_| self.today.clone());
+        Found::Range(from, self.tomorrow(), format!("the last {days} days"))
+    }
+}
+
+/// A recognizer looks at the words from `i` on and returns what it found and
+/// how many words it used (at least 1).
+type Recognizer = fn(&Ctx, usize) -> Option<(Found, usize)>;
+
+const RECOGNIZERS: &[Recognizer] = &[kind_word, extension, day_word, this_unit, last_unit, last_n_units, recently, month, year];
+
+fn kind_word(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    let (_, kind) = KIND_WORDS.iter().find(|(ws, _)| ws.contains(&c.at(i)))?;
+    Some((Found::Kind(*kind), 1))
+}
+
+fn extension(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    let w = c.at(i);
+    let ext = match w.strip_prefix('.') {
+        Some(e) => e,
+        None if matches!(c.at(i + 1), "file" | "files") => w,
+        None => return None,
     };
-    for i in 0..lower.len() {
-        let w = lower[i].as_str();
-        let next = lower.get(i + 1).map(String::as_str);
-        let Some(sod) = start_of_day.clone() else {
-            break;
-        };
-        match (w, next) {
-            ("today", _) => set_range(Some(sod.clone()), Some(sod.clone()), "today".into(), &[i], &mut used),
-            ("yesterday", _) => {
-                let y = sod.add_days(-1).ok();
-                set_range(y.clone(), y, "yesterday".into(), &[i], &mut used)
-            }
-            ("this" | "past" | "last", Some("week" | "month" | "year")) | ("recent" | "recently" | "lately", _) => {
-                let unit = if matches!(w, "recent" | "recently" | "lately") { "week" } else { next.unwrap_or("week") };
-                let days = match unit {
-                    "week" => 7,
-                    "month" => 31,
-                    _ => 366,
-                };
-                let what = if matches!(w, "recent" | "recently" | "lately") { "the last 7 days".to_string() } else { format!("the last {days} days") };
-                let idx: Vec<usize> = if matches!(w, "recent" | "recently" | "lately") { vec![i] } else { vec![i, i + 1] };
-                set_range(sod.add_days(-days).ok(), Some(sod.clone()), what, &idx, &mut used)
-            }
-            ("last" | "past", Some(n)) if n.parse::<i32>().is_ok() => {
-                let n: i32 = n.parse().unwrap_or(1).clamp(1, 3650);
-                let unit = lower.get(i + 2).map(String::as_str).unwrap_or("days");
-                let days = match unit.trim_end_matches('s') {
-                    "week" => n * 7,
-                    "month" => n * 31,
-                    "year" => n * 366,
-                    _ => n,
-                };
-                set_range(sod.add_days(-days).ok(), Some(sod.clone()), format!("the last {days} days"), &[i, i + 1, i + 2], &mut used)
-            }
-            _ => {
-                if let Some(m) =
-                    MONTHS.iter().position(|m| *m == w || (w.len() >= 3 && m.starts_with(w) && w != "mar" && w != "may" || w == "sept" && *m == "september"))
-                {
-                    // "March" or "March 2025": the latest such month not in the future.
-                    let year_word = next.and_then(|n| n.parse::<i32>().ok()).filter(|y| (1970..=2200).contains(y));
-                    let month = m as i32 + 1;
-                    let year = year_word.unwrap_or(if month <= today.month() { today.year() } else { today.year() - 1 });
-                    let from = glib::DateTime::from_local(year, month, 1, 0, 0, 0.0).ok();
-                    let to = from.as_ref().and_then(|f| f.add_months(1).ok()).and_then(|t| t.add_days(-1).ok());
-                    let mut idx = vec![i];
-                    if year_word.is_some() {
-                        idx.push(i + 1);
-                    }
-                    set_range(from, to, format!("{} {year}", capitalize(MONTHS[m])), &idx, &mut used);
-                } else if let Ok(y) = w.parse::<i32>() {
-                    let follows_month = i > 0 && MONTHS.iter().any(|m| *m == lower[i - 1]);
-                    if (1990..=2200).contains(&y) && !follows_month && !used[i] {
-                        let from = glib::DateTime::from_local(y, 1, 1, 0, 0, 0.0).ok();
-                        let to = glib::DateTime::from_local(y, 12, 31, 0, 0, 0.0).ok();
-                        set_range(from, to, y.to_string(), &[i], &mut used);
-                    }
-                }
-            }
-        }
-    }
-
-    let topic: Vec<&str> =
-        words.iter().zip(&lower).zip(&used).filter(|((_, l), u)| !**u && !FILLER.contains(&l.as_str())).map(|((w, _), _)| w.as_str()).collect();
-    let topic = topic.join(" ");
-    let mut explanation = said.join(", ");
-    if !topic.is_empty() {
-        if !explanation.is_empty() {
-            explanation.push_str(", ");
-        }
-        explanation.push_str(&format!("about “{topic}”"));
-    }
-    q.explanation = capitalize(&explanation);
-    (q, topic)
+    EXT_WORDS.contains(&ext).then(|| (Found::Ext(ext.to_string()), 1))
 }
 
-fn kind_label(kind: &str) -> String {
+fn day_word(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    match c.at(i) {
+        "today" => Some((Found::Range(c.today.clone(), c.tomorrow(), "today".into()), 1)),
+        "yesterday" => Some((Found::Range(c.today.add_days(-1).ok()?, c.today.clone(), "yesterday".into()), 1)),
+        _ => None,
+    }
+}
+
+/// "this week" (from Monday), "this month", "this year".
+fn this_unit(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    if c.at(i) != "this" {
+        return None;
+    }
+    let t = &c.today;
+    let from = match c.at(i + 1) {
+        "week" => t.add_days(1 - t.day_of_week()).ok()?,
+        "month" => glib::DateTime::from_local(t.year(), t.month(), 1, 0, 0, 0.0).ok()?,
+        "year" => glib::DateTime::from_local(t.year(), 1, 1, 0, 0, 0.0).ok()?,
+        _ => return None,
+    };
+    Some((Found::Range(from, c.tomorrow(), format!("this {}", c.at(i + 1))), 2))
+}
+
+/// "last week", "past month", "last year": that many days back.
+fn last_unit(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    if !matches!(c.at(i), "last" | "past") {
+        return None;
+    }
+    let days = unit_days(c.at(i + 1))?;
+    Some((c.last_days(days), 2))
+}
+
+/// "last 3 days", "past 2 weeks".
+fn last_n_units(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    if !matches!(c.at(i), "last" | "past") {
+        return None;
+    }
+    let n: i32 = c.at(i + 1).parse().ok().filter(|n| (1..=3650).contains(n))?;
+    let days = unit_days(c.at(i + 2).trim_end_matches('s'))?;
+    Some((c.last_days((n * days).min(36_500)), 3))
+}
+
+fn unit_days(unit: &str) -> Option<i32> {
+    match unit {
+        "day" => Some(1),
+        "week" => Some(7),
+        "month" => Some(31),
+        "year" => Some(366),
+        _ => None,
+    }
+}
+
+fn recently(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    matches!(c.at(i), "recent" | "recently" | "lately").then(|| (c.last_days(7), 1))
+}
+
+/// "January", "in May", "Sept 2025", "since June". Without a year: the latest
+/// such month that isn't in the future.
+fn month(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    let w = c.at(i);
+    let m = MONTHS.iter().position(|m| *m == w || (w.len() >= 3 && m.starts_with(w)))?;
+    let year_word = c.at(i + 1).parse::<i32>().ok().filter(|y| (1970..=2200).contains(y));
+    if SHY_MONTHS.contains(&w) && year_word.is_none() && !DATE_PREPS.contains(&c.prev(i)) {
+        return None;
+    }
+    let month = m as i32 + 1;
+    let t = &c.today;
+    let year = year_word.unwrap_or(if month <= t.month() { t.year() } else { t.year() - 1 });
+    let from = glib::DateTime::from_local(year, month, 1, 0, 0, 0.0).ok()?;
+    let mut name = MONTHS[m].to_string();
+    name[..1].make_ascii_uppercase();
+    let found = if c.prev(i) == "since" {
+        Found::Range(from, c.tomorrow(), format!("since {name} {year}"))
+    } else {
+        Found::Range(from.clone(), from.add_months(1).ok()?, format!("{name} {year}"))
+    };
+    Some((found, if year_word.is_some() { 2 } else { 1 }))
+}
+
+/// "in 2024", "since 2023". A bare number ("top 2000 songs") isn't a year.
+fn year(c: &Ctx, i: usize) -> Option<(Found, usize)> {
+    let y: i32 = c.at(i).parse().ok().filter(|y| (1990..=c.today.year() + 1).contains(y))?;
+    if !DATE_PREPS.contains(&c.prev(i)) {
+        return None;
+    }
+    let from = glib::DateTime::from_local(y, 1, 1, 0, 0, 0.0).ok()?;
+    let found = if c.prev(i) == "since" {
+        Found::Range(from, c.tomorrow(), format!("since {y}"))
+    } else {
+        Found::Range(from.clone(), from.add_years(1).ok()?, y.to_string())
+    };
+    Some((found, 1))
+}
+
+fn kind_label(kind: Kind) -> &'static str {
     match kind {
-        "pdf" => "PDFs".into(),
-        "image" => "images".into(),
-        "audio" => "audio".into(),
-        "code" => "code".into(),
-        other => format!("{other}s"),
+        Kind::Pdf => "PDFs",
+        Kind::Image => "images",
+        Kind::Video => "videos",
+        Kind::Audio => "audio",
+        Kind::Document => "documents",
+        Kind::Spreadsheet => "spreadsheets",
+        Kind::Presentation => "presentations",
+        Kind::Archive => "archives",
+        Kind::Code => "code",
+        Kind::Folder => "folders",
+        _ => "files",
     }
 }
 
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
+/// Read the filters out of `request`; `now` is the current local time.
+pub fn parse(request: &str, now: &glib::DateTime) -> Parsed {
+    let words: Vec<&str> = request
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '?' | '!' | ';'))
+        .map(|w| w.trim_matches(|c: char| matches!(c, '"' | '“' | '”' | '\'' | '(' | ')')))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Ok(today) = glib::DateTime::from_local(now.year(), now.month(), now.day_of_month(), 0, 0, 0.0) else {
+        return Parsed { topic: request.trim().to_string(), ..Default::default() };
+    };
+    let c = Ctx { words: words.iter().map(|w| w.to_lowercase()).collect(), today };
+    let mut out = Parsed::default();
+    let mut said: Vec<String> = vec![];
+    let mut topic: Vec<&str> = vec![];
+    let mut i = 0;
+    while i < words.len() {
+        let Some((found, used)) = RECOGNIZERS.iter().find_map(|r| r(&c, i)) else {
+            if !FILLER.contains(&c.at(i)) {
+                topic.push(words[i]);
+            }
+            i += 1;
+            continue;
+        };
+        match found {
+            Found::Kind(k) if !out.filter.kinds.contains(&k) => {
+                out.filter.kinds.push(k);
+                said.push(kind_label(k).into());
+            }
+            Found::Ext(e) if !out.filter.exts.contains(&e) => {
+                said.push(format!(".{e}"));
+                out.filter.exts.push(e);
+            }
+            // The first time named wins.
+            Found::Range(from, to, label) if out.filter.after.is_none() => {
+                out.filter.after = Some(from.to_unix().max(0) as u64);
+                out.filter.before = Some(to.to_unix().max(0) as u64);
+                said.push(label);
+            }
+            _ => {}
+        }
+        i += used.max(1);
     }
+    out.topic = topic.join(" ");
+    if !out.topic.is_empty() {
+        said.push(format!("about “{}”", out.topic));
+    }
+    let explanation = said.join(", ");
+    let mut chars = explanation.chars();
+    out.explanation = chars.next().map(|f| f.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn today() -> glib::DateTime {
-        glib::DateTime::from_local(2026, 12, 9, 10, 0, 0.0).unwrap()
+    fn now() -> glib::DateTime {
+        glib::DateTime::from_local(2026, 12, 9, 10, 0, 0.0).unwrap() // a Wednesday
+    }
+
+    fn day(s: &str) -> u64 {
+        let p: Vec<i32> = s.split('-').map(|x| x.parse().unwrap()).collect();
+        glib::DateTime::from_local(p[0], p[1], p[2], 0, 0, 0.0).unwrap().to_unix() as u64
+    }
+
+    fn range(p: &Parsed) -> (Option<u64>, Option<u64>) {
+        (p.filter.after, p.filter.before)
     }
 
     #[test]
-    fn reads_kinds_times_and_topic() {
-        let (q, topic) = parse("PDFs from last week about invoices", &today());
-        assert_eq!(q.kinds, vec!["pdf"]);
-        assert_eq!(q.modified_after.as_deref(), Some("2026-12-02"));
-        assert_eq!(q.modified_before.as_deref(), Some("2026-12-09"));
-        assert_eq!(topic, "invoices");
-        assert_eq!(q.explanation, "PDFs, the last 7 days, about “invoices”");
+    fn kinds_times_and_topic() {
+        let p = parse("PDFs from last week about invoices", &now());
+        assert_eq!(p.filter.kinds, vec![Kind::Pdf]);
+        assert_eq!(range(&p), (Some(day("2026-12-02")), Some(day("2026-12-10"))));
+        assert_eq!(p.topic, "invoices");
+        assert_eq!(p.explanation, "PDFs, the last 7 days, about “invoices”");
     }
 
     #[test]
-    fn months_years_and_extensions() {
-        let (q, topic) = parse("beach photos from March", &today());
-        assert_eq!(q.kinds, vec!["image"]);
-        assert_eq!(q.modified_after.as_deref(), Some("2026-03-01"));
-        assert_eq!(q.modified_before.as_deref(), Some("2026-03-31"));
-        assert_eq!(topic, "beach");
-        // A month after this one means last year's.
-        let (q, _) = parse("tax stuff december", &today());
-        assert_eq!(q.modified_after.as_deref(), Some("2026-12-01"));
-        let (q, _) = parse("notes from 2024", &today());
-        assert_eq!((q.modified_after.as_deref(), q.modified_before.as_deref()), (Some("2024-01-01"), Some("2024-12-31")));
-        let (q, topic) = parse(".docx files about the budget", &today());
-        assert_eq!(q.extensions, vec!["docx"]);
-        assert_eq!(topic, "budget");
-        let (q, topic) = parse("rechnung von amazon", &today());
-        assert!(q.kinds.is_empty() && q.modified_after.is_none());
-        assert_eq!(topic, "rechnung von amazon");
+    fn months_and_years() {
+        let p = parse("beach photos from March", &now());
+        assert_eq!(p.filter.kinds, vec![Kind::Image]);
+        assert_eq!(range(&p), (Some(day("2026-03-01")), Some(day("2026-04-01"))));
+        assert_eq!(p.topic, "beach");
+        assert_eq!(range(&parse("tax stuff december", &now())).0, Some(day("2026-12-01")));
+        assert_eq!(range(&parse("receipts from january", &now())).0, Some(day("2026-01-01")));
+        assert_eq!(range(&parse("receipts from feb", &now())).0, Some(day("2026-02-01")));
+        assert_eq!(range(&parse("notes from 2024", &now())), (Some(day("2024-01-01")), Some(day("2025-01-01"))));
+        assert_eq!(range(&parse("may 2025 trip", &now())).0, Some(day("2025-05-01")));
+        assert_eq!(range(&parse("since June", &now())), (Some(day("2026-06-01")), Some(day("2026-12-10"))));
+    }
+
+    #[test]
+    fn ordinary_words_stay_words() {
+        let p = parse("files that may contain passwords", &now());
+        assert_eq!(range(&p), (None, None));
+        assert_eq!(p.topic, "passwords");
+        let p = parse("top 2000 songs", &now());
+        assert_eq!(p.filter.kinds, vec![Kind::Audio]);
+        assert_eq!(range(&p), (None, None));
+        assert_eq!(p.topic, "top 2000");
+        assert_eq!(range(&parse("march band sheet music", &now())), (None, None));
+        let p = parse("rechnung von amazon", &now());
+        assert!(p.filter.kinds.is_empty() && p.filter.after.is_none());
+        assert_eq!(p.topic, "rechnung von amazon");
     }
 
     #[test]
     fn relative_ranges() {
-        let (q, _) = parse("screenshots from the last 3 days", &today());
-        assert_eq!(q.kinds, vec!["image"]);
-        assert_eq!(q.modified_after.as_deref(), Some("2026-12-06"));
-        let (q, topic) = parse("yesterday", &today());
-        assert_eq!((q.modified_after.as_deref(), q.modified_before.as_deref()), (Some("2026-12-08"), Some("2026-12-08")));
-        assert_eq!(topic, "");
+        let p = parse("screenshots from the last 3 days", &now());
+        assert_eq!(p.filter.kinds, vec![Kind::Image]);
+        assert_eq!(range(&p).0, Some(day("2026-12-06")));
+        assert_eq!(range(&parse("yesterday", &now())), (Some(day("2026-12-08")), Some(day("2026-12-09"))));
+        assert_eq!(range(&parse("this month", &now())).0, Some(day("2026-12-01")));
+        assert_eq!(range(&parse("this week", &now())).0, Some(day("2026-12-07")));
+        assert_eq!(range(&parse("this year", &now())).0, Some(day("2026-01-01")));
+    }
+
+    #[test]
+    fn half_finished_phrases_dont_crash_or_eat_the_topic() {
+        let p = parse("invoices from the last 3", &now());
+        assert_eq!(range(&p), (None, None));
+        assert!(p.topic.contains("invoices"));
+        let p = parse("last 3 invoices", &now());
+        assert_eq!(range(&p), (None, None));
+        assert!(p.topic.contains("invoices"));
+        for s in ["last", "past", "this", "in", "since", "last 3", "", "  ", ".", "pdf files", "the last 99999999999 years", "ünïcödé"] {
+            let _ = parse(s, &now());
+        }
+    }
+
+    #[test]
+    fn extensions() {
+        let p = parse(".docx files about the budget", &now());
+        assert_eq!(p.filter.exts, vec!["docx"]);
+        assert_eq!(p.topic, "budget");
+        assert_eq!(parse("mp3 files", &now()).filter.exts, vec!["mp3"]);
+        assert!(parse("md notes", &now()).filter.exts.is_empty());
     }
 }

@@ -4,23 +4,25 @@
 //! `ai_settings.rs`.
 
 use super::{Select, Win, plural};
-use crate::ai::search::Ranker;
 use crate::ai::{self, Provider, context, embed, plan, search, words};
+use crate::net::Progress;
+use crate::settings::SearchMode;
 use crate::dialog::{self, DialogSpec, ScrollDialog};
 use crate::fileops;
 use crate::markdown;
 use crate::shared;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 thread_local! {
-    /// One AI request at a time, app-wide.
-    static BUSY: Cell<bool> = const { Cell::new(false) };
+    /// The running AI request or search, if any: one at a time, app-wide.
+    /// The banner's Stop button cancels it.
+    static RUNNING: RefCell<Option<Arc<Progress>>> = const { RefCell::new(None) };
 }
 
 /// What an "Ask AI" menu entry asks for.
@@ -90,6 +92,12 @@ impl Win {
             s.ai_rename(names);
         });
         self.add_act("ai-search", |s| s.ai_search_prompt(""));
+        self.banner_stop.connect_clicked(|b| {
+            if let Some(p) = RUNNING.with_borrow(|r| r.clone()) {
+                p.cancel.store(true, Ordering::Relaxed);
+                b.set_sensitive(false);
+            }
+        });
         self.add_act("ai-settings", |s| s.ai_settings());
 
         // An "Ask AI" button in the search bar: search by description.
@@ -136,35 +144,45 @@ impl Win {
         p
     }
 
-    /// Run `work` with the configured provider off the UI thread, with a
-    /// banner while it runs, then hand the result to `done`.
-    fn ai_run<T: Send + 'static>(
+    /// Run `work` off the UI thread with a sticky banner saying `doing`, then
+    /// hand its result to `done` (or show its error). One job at a time; the
+    /// banner's Stop button sets the job's `Progress::cancel`, for work that
+    /// checks it.
+    fn run_busy<T: Send + 'static>(
         self: &Rc<Self>,
         doing: &str,
-        work: impl FnOnce(&dyn Provider) -> Result<T, String> + Send + 'static,
+        work: impl FnOnce(&Progress) -> Result<T, String> + Send + 'static,
         done: impl FnOnce(&Rc<Win>, T) + 'static,
     ) {
-        if BUSY.get() {
-            self.show_banner("Rusty is still waiting for the last AI answer", true);
+        if RUNNING.with_borrow(|r| r.is_some()) {
+            self.show_banner("Rusty is still busy with the last AI request or search", true);
             return;
         }
-        let settings = shared().settings.borrow().ai.clone();
-        let provider = match ai::provider_from(&settings) {
-            Ok(p) => p,
-            Err(e) => {
-                self.show_banner(&e, true);
-                return;
+        let progress = Arc::new(Progress::default());
+        RUNNING.set(Some(progress.clone()));
+        self.show_sticky_banner(doing);
+        // Long jobs say how far along they are, and can be stopped.
+        let w = self.weak();
+        let p = progress.clone();
+        let doing_text = doing.to_string();
+        let ticker = glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
+            let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
+            let (done, total) = (p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed));
+            if total > 50 && !p.cancelled() {
+                s.show_sticky_banner(&format!("{doing_text} Reading file names: {done} of {total}. Only the first search of a folder does this."));
+                s.banner_stop.set_visible(true);
             }
-        };
-        BUSY.set(true);
-        self.show_sticky_banner(&format!("{doing} with {}… this can take a little while", provider.label()));
+            glib::ControlFlow::Continue
+        });
         let w = self.weak();
         glib::spawn_future_local(async move {
-            let res = gio::spawn_blocking(move || work(&*provider))
-                .await
-                .unwrap_or_else(|_| Err("The AI request failed".into()));
-            BUSY.set(false);
+            let job = progress.clone();
+            let res = gio::spawn_blocking(move || work(&job)).await.unwrap_or_else(|_| Err(String::from("The request failed")));
+            ticker.remove();
+            RUNNING.set(None);
             let Some(s) = w.upgrade() else { return };
+            s.banner_stop.set_visible(false);
+            s.banner_stop.set_sensitive(true);
             match res {
                 Ok(v) => {
                     s.hide_banner();
@@ -173,6 +191,25 @@ impl Win {
                 Err(e) => s.show_banner(&e, true),
             }
         });
+    }
+
+    /// The AI tool from the settings, or a banner saying why there's none.
+    /// Looks for programs on disk, so it's quick but not free.
+    fn provider(&self) -> Option<Box<dyn Provider>> {
+        let settings = shared().settings.borrow().ai.clone();
+        ai::provider_from(&settings).map_err(|e| self.show_banner(&e, true)).ok()
+    }
+
+    /// `run_busy` with the AI tool: `work` gets the provider.
+    fn ai_run<T: Send + 'static>(
+        self: &Rc<Self>,
+        doing: &str,
+        work: impl FnOnce(&dyn Provider) -> Result<T, String> + Send + 'static,
+        done: impl FnOnce(&Rc<Win>, T) + 'static,
+    ) {
+        let Some(provider) = self.provider() else { return };
+        let doing = format!("{doing} with {}… this can take a little while", provider.label());
+        self.run_busy(&doing, move |_| work(&*provider), done);
     }
 
     // ------------------------------------------------------------ ask about a folder
@@ -416,80 +453,54 @@ impl Win {
         );
     }
 
+    /// Search `request` under the current folder, with the built-in model or
+    /// the AI tool (see `builtin_search`).
     fn ai_search(self: &Rc<Self>, request: String) {
         let folder = self.cur();
         let Some(dir) = self.local_dir(&folder) else { return };
         if builtin_search() {
-            self.builtin_search(request, dir);
-            return;
+            let Ok(now) = glib::DateTime::now_local() else { return };
+            let parsed = words::parse(&request, &now);
+            if !parsed.topic.is_empty() && !embed::installed() {
+                self.show_banner("The built-in search isn't downloaded yet. Download it in AI Settings.", true);
+                return;
+            }
+            let ranker = search::EmbeddingRanker { filter: parsed.filter, topic: parsed.topic };
+            let explanation = parsed.explanation;
+            self.search("Searching…", request, dir, move || Ok((Box::new(ranker) as Box<dyn search::Ranker>, explanation)));
+        } else {
+            let Some(provider) = self.provider() else { return };
+            let name = fileops::base(&folder);
+            let req = request.clone();
+            let doing = format!("Searching with {}… this can take a little while", provider.label());
+            self.search(&doing, request, dir, move || {
+                let prompt = search::query_prompt(&req, &name, &context::today());
+                let query = ai::ask_typed::<search::Query>(&*provider, &prompt, &search::query_schema())?;
+                Ok((Box::new(search::FilterRanker::new(&query)) as Box<dyn search::Ranker>, query.explanation))
+            });
         }
-        let name = fileops::base(&folder);
+    }
+
+    /// The one search body: `plan` picks the ranker (and says what it looks
+    /// for), then the folder is walked and ranked off the UI thread.
+    fn search(
+        self: &Rc<Self>,
+        doing: &str,
+        request: String,
+        dir: PathBuf,
+        plan: impl FnOnce() -> Result<(Box<dyn search::Ranker>, String), String> + Send + 'static,
+    ) {
         let show_hidden = shared().settings.borrow().show_hidden;
         let root = dir.clone();
-        let req = request.clone();
-        self.ai_run(
-            "Searching",
-            move |p| {
-                let prompt = search::query_prompt(&req, &name, &context::today());
-                let query = ai::ask_typed::<search::Query>(p, &prompt, &search::query_schema())?;
-                let explanation = query.explanation.clone();
-                let ranker: Box<dyn search::Ranker> = Box::new(search::FilterRanker { query });
+        self.run_busy(
+            doing,
+            move |progress| {
+                let (ranker, explanation) = plan()?;
                 let (candidates, partial) = search::walk(&root, show_hidden);
-                Ok((explanation, ranker.rank(candidates)?, partial))
+                Ok((explanation, ranker.rank(candidates, progress)?, partial))
             },
             move |s, (explanation, hits, partial)| s.show_hits(&request, &explanation, &dir, hits, partial),
         );
-    }
-
-    /// Search with the offline model: no AI tool, nothing leaves the computer.
-    fn builtin_search(self: &Rc<Self>, request: String, dir: PathBuf) {
-        if BUSY.get() {
-            self.show_banner("Rusty is still busy with the last search", true);
-            return;
-        }
-        let Ok(today) = glib::DateTime::now_local() else { return };
-        let (query, topic) = words::parse(&request, &today);
-        if !topic.is_empty() && !embed::installed() {
-            self.show_banner("The built-in search isn't downloaded yet. Download it in AI Settings.", true);
-            return;
-        }
-        BUSY.set(true);
-        self.show_sticky_banner("Searching…");
-        let show_hidden = shared().settings.borrow().show_hidden;
-        let progress = Arc::new(search::SearchProgress::default());
-        let explanation = query.explanation.clone();
-        let ranker = search::EmbeddingRanker { query, topic, progress: progress.clone() };
-        let root = dir.clone();
-        // Say how far along the first, slow read of a big folder is.
-        let w = self.weak();
-        let p = progress.clone();
-        let ticker = glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
-            let Some(s) = w.upgrade() else { return glib::ControlFlow::Break };
-            let (done, total) = (p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed));
-            if total > 50 {
-                s.show_sticky_banner(&format!("Reading file names for the search: {done} of {total} (only needed once)…"));
-            }
-            glib::ControlFlow::Continue
-        });
-        let w = self.weak();
-        glib::spawn_future_local(async move {
-            let res = gio::spawn_blocking(move || {
-                let (candidates, partial) = search::walk(&root, show_hidden);
-                ranker.rank(candidates).map(|hits| (hits, partial))
-            })
-            .await
-            .unwrap_or_else(|_| Err(String::from("The search failed")));
-            ticker.remove();
-            BUSY.set(false);
-            let Some(s) = w.upgrade() else { return };
-            match res {
-                Ok((hits, partial)) => {
-                    s.hide_banner();
-                    s.show_hits(&request, &explanation, &dir, hits, partial);
-                }
-                Err(e) => s.show_banner(&e, true),
-            }
-        });
     }
 
     fn show_hits(self: &Rc<Self>, request: &str, explanation: &str, root: &Path, hits: Vec<search::Hit>, partial: bool) {
@@ -560,10 +571,10 @@ impl Win {
 /// Every name in `dir` (for clash checks).
 /// Whether searches use the offline model rather than the AI tool.
 fn builtin_search() -> bool {
-    match shared().settings.borrow().ai.search.as_str() {
-        "builtin" => true,
-        "ai" => false,
-        _ => embed::installed(),
+    match shared().settings.borrow().ai.search {
+        SearchMode::Builtin => true,
+        SearchMode::Ai => false,
+        SearchMode::Auto => embed::installed(),
     }
 }
 
