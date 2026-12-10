@@ -12,9 +12,11 @@ use std::rc::Rc;
 
 impl Win {
     pub(super) fn load(self: &Rc<Self>, select: Select) {
-        let want = match select {
-            Select::Keep => self.selected_names(),
-            Select::Names(n) => n,
+        // A reload keeps the scroll spot; naming items to select (Show in
+        // folder, going up, a rename) also brings them into view.
+        let (want, reveal) = match select {
+            Select::Keep => (self.selected_names(), false),
+            Select::Names(n) => (n, true),
         };
         let generation = {
             let mut st = self.st.borrow_mut();
@@ -32,7 +34,7 @@ impl Win {
                 return;
             }
             let Ok((items, err, free)) = res else { return };
-            s.load_done(folder, items, err, free, want);
+            s.load_done(folder, items, err, free, want, reveal);
         });
     }
 
@@ -43,6 +45,7 @@ impl Win {
         err: Option<glib::Error>,
         free: Option<u64>,
         want: HashSet<String>,
+        reveal: bool,
     ) {
         if let Some(e) = &err {
             if e.matches(gio::IOErrorEnum::NotMounted) {
@@ -60,6 +63,9 @@ impl Win {
         let selected_any = self.set_items(items, &want);
         if selected_any && self.window.is_active() {
             self.focus_view();
+        }
+        if selected_any && reveal {
+            self.scroll_to_selection();
         }
         self.update_empty();
     }
@@ -119,6 +125,27 @@ impl Win {
         let any = !want.is_empty();
         self.selection.set_selection(&want, &gtk::Bitset::new_range(0, n));
         any
+    }
+
+    /// Scroll both views so the first selected item is in sight. Uses the
+    /// `list.scroll-to-item` action rather than `scroll_to()`, which needs
+    /// GTK 4.12; Rusty supports 4.8. The views keep the spot as an anchor,
+    /// so this works before they are laid out, and for the hidden view too,
+    /// so switching between Tiles and Details later still shows the item.
+    pub(super) fn scroll_to_selection(&self) {
+        let bs = self.selection.selection();
+        if bs.is_empty() {
+            return;
+        }
+        let pos = bs.minimum();
+        // The grid view handles the action itself; the details view keeps its
+        // rows in an inner list view, which is where the action lives.
+        let details_list = std::iter::successors(self.details.first_child(), |w| w.next_sibling())
+            .find(|w| w.is::<gtk::ListView>());
+        let targets = [Some(self.grid.clone().upcast::<gtk::Widget>()), details_list];
+        for w in targets.into_iter().flatten() {
+            let _ = w.activate_action("list.scroll-to-item", Some(&pos.to_variant()));
+        }
     }
 
     pub(super) fn resort(&self) {
