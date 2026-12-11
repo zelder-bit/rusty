@@ -91,6 +91,7 @@ impl Win {
             let Some(s) = weak.upgrade() else { return };
             let problems = integration::make_default();
             if problems.is_empty() {
+                crate::dbus::serve(&s.app);
                 s.show_banner("Rusty is now your default file manager", false);
             } else {
                 s.show_banner(&format!("Couldn't fully set default: {}", problems.join("; ")), true);
