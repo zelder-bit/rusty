@@ -163,7 +163,8 @@ impl Win {
             );
         });
         self.add_act("check-updates", |s| s.act_check_updates());
-        self.add_act("extract", |s| s.act_extract());
+        self.add_act("extract", |s| s.act_extract(None));
+        self.add_act("extract-to", |s| s.act_extract_to());
         self.add_string_act("compress", |s, id| {
             if let Some(fmt) = Format::from_id(&id) {
                 s.act_compress(fmt);
@@ -334,7 +335,9 @@ impl Win {
         );
     }
 
-    fn act_extract(self: &Rc<Self>) {
+    /// Extract the selected archives, each into a new folder (or file, for a
+    /// single compressed file) next to the archive, or inside `into` if given.
+    fn act_extract(self: &Rc<Self>, into: Option<gio::File>) {
         let jobs: Vec<(PathBuf, PathBuf, String)> = self
             .selected_items()
             .into_iter()
@@ -342,12 +345,24 @@ impl Win {
             .filter_map(|i| {
                 let src = i.local_path.clone()?;
                 let stem = archive::strip_archive_ext(&i.name)?;
-                let dest = fileops::unique_child(&i.file().parent()?, stem, false);
+                let folder = into.clone().or_else(|| i.file().parent())?;
+                let dest = if archive::extracts_to_file(&i.name) {
+                    fileops::unique_child(&folder, stem, false)
+                } else {
+                    fileops::unique_folder_child(&folder, stem)
+                };
                 Some((src, dest.path()?, file_name(&dest)?))
             })
             .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        if let Some(folder) = into {
+            // Show where the files land; the op reloads this folder when done.
+            self.navigate(folder, true, Select::Keep);
+        }
         let msg = match jobs.as_slice() {
-            [] => return,
+            [] => unreachable!(),
             [one] => format!("Extracted to “{}”", one.2),
             many => format!("Extracted {} archives", many.len()),
         };
@@ -365,6 +380,31 @@ impl Win {
             msg,
             Select::Names(select),
         );
+    }
+
+    /// Ask for a folder, then extract the selected archives into it.
+    fn act_extract_to(self: &Rc<Self>) {
+        let chooser = gtk::FileChooserNative::new(
+            Some("Extract To"),
+            Some(&self.window),
+            gtk::FileChooserAction::SelectFolder,
+            Some("Extract"),
+            Some("Cancel"),
+        );
+        chooser.set_modal(true);
+        let _ = chooser.set_current_folder(Some(&self.cur()));
+        // A native dialog is freed with its last reference, so hold one until it answers.
+        let keep = Rc::new(std::cell::RefCell::new(Some(chooser.clone())));
+        let w = self.weak();
+        chooser.connect_response(move |c, resp| {
+            let folder = (resp == gtk::ResponseType::Accept).then(|| c.file()).flatten();
+            c.destroy();
+            keep.borrow_mut().take();
+            if let (Some(s), Some(folder)) = (w.upgrade(), folder) {
+                s.act_extract(Some(folder));
+            }
+        });
+        chooser.show();
     }
 
     fn act_bookmark(&self, folder: &gio::File) {

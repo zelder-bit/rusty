@@ -113,8 +113,9 @@ impl Win {
             }
             let arch = gio::Menu::new();
             arch.append_submenu(Some("Compress"), &formats);
-            if items.iter().all(|i| !i.is_dir && archive::can_extract(&i.name)) {
+            if items.iter().any(|i| !i.is_dir && archive::can_extract(&i.name)) {
                 arch.append(Some("Extract Here"), Some("win.extract"));
+                arch.append(Some("Extract To…"), Some("win.extract-to"));
             }
             m.append_section(None, &arch);
         }
