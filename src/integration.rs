@@ -329,6 +329,45 @@ pub fn open_terminal(dir: &std::path::Path) -> bool {
     false
 }
 
+/// Plain text editors that only open files: given a folder they show an error.
+const FILE_ONLY_EDITORS: &[&str] = &[
+    "org.xfce.mousepad",
+    "mousepad",
+    "org.gnome.gedit",
+    "gedit",
+    "org.gnome.TextEditor",
+    "xed",
+    "pluma",
+    "leafpad",
+    "l3afpad",
+];
+
+/// Installed text and code editors that can open a whole folder (VS Code,
+/// Zed, Sublime Text, Kate, Geany, JetBrains IDEs, Vim, Emacs and so on),
+/// sorted by name. An editor is an app whose desktop entry lists the
+/// TextEditor or IDE category.
+pub fn folder_editors() -> Vec<gio::AppInfo> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<gio::AppInfo> = gio::AppInfo::all()
+        .into_iter()
+        .filter(|app| {
+            let Some(id) = app.id() else { return false };
+            let stem = id.trim_end_matches(".desktop");
+            if !app.should_show() || id == DESKTOP_ID || FILE_ONLY_EDITORS.contains(&stem) {
+                return false;
+            }
+            let kf = glib::KeyFile::new();
+            if kf.load_from_data_dirs(format!("applications/{id}"), glib::KeyFileFlags::NONE).is_err() {
+                return false;
+            }
+            let cats = kf.string_list("Desktop Entry", "Categories").unwrap_or_default();
+            cats.iter().any(|c| c == "TextEditor" || c == "IDE") && seen.insert(app.display_name().to_lowercase())
+        })
+        .collect();
+    out.sort_by_key(|a| a.display_name().to_lowercase());
+    out
+}
+
 /// Run `argv` in a new terminal window, starting in `dir`. When the program
 /// ends the terminal keeps a shell open there, so its output stays readable.
 pub fn run_in_terminal(dir: &std::path::Path, argv: &[String]) -> Result<(), String> {

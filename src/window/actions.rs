@@ -93,6 +93,12 @@ impl Win {
                 s.open_terminal(&it.location());
             }
         });
+        self.add_string_act("open-dir-in", |s, id| s.open_dir_in(&id, s.cur()));
+        self.add_string_act("open-selected-dir-in", |s, id| {
+            if let Some(it) = s.selected_items().into_iter().find(|i| i.is_dir) {
+                s.open_dir_in(&id, it.location());
+            }
+        });
         self.add_act("copy", |s| s.act_clip(false));
         self.add_act("cut", |s| s.act_clip(true));
         self.add_act("paste", |s| s.act_paste(s.cur()));
@@ -195,6 +201,15 @@ impl Win {
         let ok = folder.path().is_some_and(|p| integration::open_terminal(&p));
         if !ok {
             self.show_banner("Couldn't open a terminal here", true);
+        }
+    }
+
+    /// Open `folder` as a project in the editor with desktop id `id`.
+    fn open_dir_in(&self, id: &str, folder: gio::File) {
+        let Some(app) = integration::app_by_id(id) else { return };
+        let ctx = WidgetExt::display(&self.window).app_launch_context();
+        if let Err(e) = app.launch(&[folder], Some(&ctx)) {
+            self.show_banner(&format!("Couldn't launch {}: {}", app.display_name(), e.message()), true);
         }
     }
 
