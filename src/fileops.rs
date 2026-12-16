@@ -266,11 +266,19 @@ pub fn base(f: &gio::File) -> String {
 
 /// A child of `folder` named like `name` that doesn't exist yet.
 pub fn unique_child(folder: &gio::File, name: &str, copy_suffix: bool) -> gio::File {
+    unique_from_parts(folder, name, split_ext(name), copy_suffix)
+}
+
+/// Like `unique_child` for a new folder: "v1.2 (2)", not "v1 (2).2".
+pub fn unique_folder_child(folder: &gio::File, name: &str) -> gio::File {
+    unique_from_parts(folder, name, (name, ""), false)
+}
+
+fn unique_from_parts(folder: &gio::File, name: &str, (stem, ext): (&str, &str), copy_suffix: bool) -> gio::File {
     let cand = folder.child(name);
     if !cand.query_exists(gio::Cancellable::NONE) {
         return cand;
     }
-    let (stem, ext) = split_ext(name);
     let mut i = 1;
     loop {
         let label = match (copy_suffix, i) {
