@@ -182,7 +182,9 @@ fn handle_options(app: &gtk::Application, opts: &glib::VariantDict) -> std::ops:
         return std::ops::ControlFlow::Break(update_from_terminal());
     }
     let problems = if opts.contains("set-default") {
-        integration::make_default()
+        let problems = integration::make_default();
+        integration::start_serving(SERVE_ACTION);
+        problems
     } else if opts.contains("unset-default") {
         integration::unset_default()
     } else {
@@ -193,6 +195,8 @@ fn handle_options(app: &gtk::Application, opts: &glib::VariantDict) -> std::ops:
     }
     std::ops::ControlFlow::Break(if problems.is_empty() { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE })
 }
+
+const SERVE_ACTION: &str = "serve-file-manager";
 
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder()
@@ -222,8 +226,17 @@ fn main() -> glib::ExitCode {
         window::register_app_actions(app);
         if integration::is_default() {
             integration::refresh_service_files();
-            dbus::serve(app, DAEMON.get());
+            dbus::serve(app);
         }
+        // `rusty --set-default` asks a running Rusty to start serving
+        // "Show in folder" now, rather than at its next start.
+        let serve = gio::SimpleAction::new(SERVE_ACTION, None);
+        serve.connect_activate(glib::clone!(#[weak] app, move |_, _| {
+            if integration::is_default() {
+                dbus::serve(&app);
+            }
+        }));
+        app.add_action(&serve);
     });
 
     app.connect_activate(|app| {

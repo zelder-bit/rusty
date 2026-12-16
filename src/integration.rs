@@ -106,8 +106,11 @@ pub fn make_default() -> Vec<String> {
     if let Err(e) = write_service_files() {
         problems.push(e);
     }
-    // A Thunar daemon holding "Show in folder" would keep it until logout.
     if let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+        // The bus may not have read our service file yet (it only watches
+        // folders that existed at login), so it would still start Thunar.
+        reload_bus_config(&conn);
+        // A Thunar daemon holding "Show in folder" would keep it until logout.
         crate::dbus::quit_idle_thunar(&conn);
     }
     problems
@@ -171,6 +174,66 @@ fn service_files() -> Option<[(PathBuf, String); 2]> {
          X-GNOME-Autostart-enabled=true\n"
     );
     Some([(service_file(), service), (autostart_file(), autostart)])
+}
+
+/// After `rusty --set-default` from a terminal: have Rusty hold "Show in
+/// folder" now rather than from the next login. A Rusty that is already
+/// running started before it was the default, so it is asked to start
+/// serving; otherwise the background daemon is started.
+pub fn start_serving(action: &str) {
+    let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else { return };
+    let running = conn
+        .call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "NameHasOwner",
+            Some(&(APP_ID,).to_variant()),
+            Some(glib::VariantTy::new("(b)").unwrap()),
+            gio::DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        )
+        .is_ok_and(|r| r.child_get::<bool>(0));
+    if running {
+        // org.gtk.Actions on the running GApplication: activate(name, [], {}).
+        let path = format!("/{}", APP_ID.replace('.', "/"));
+        let args = (action, Vec::<glib::Variant>::new(), std::collections::HashMap::<String, glib::Variant>::new()).to_variant();
+        let _ = conn.call_sync(
+            Some(APP_ID),
+            &path,
+            "org.gtk.Actions",
+            "Activate",
+            Some(&args),
+            None,
+            gio::DBusCallFlags::NONE,
+            2000,
+            gio::Cancellable::NONE,
+        );
+    } else if let Some(exe) = installed_exe() {
+        // Detached: it keeps running after this command exits.
+        let _ = std::process::Command::new(exe)
+            .arg("--daemon")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
+}
+
+/// Ask the session bus to re-read its service files.
+fn reload_bus_config(conn: &gio::DBusConnection) {
+    let _ = conn.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "ReloadConfig",
+        None,
+        None,
+        gio::DBusCallFlags::NONE,
+        2000,
+        gio::Cancellable::NONE,
+    );
 }
 
 fn write_service_files() -> Result<(), String> {
