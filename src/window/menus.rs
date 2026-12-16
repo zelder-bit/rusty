@@ -66,6 +66,20 @@ fn open_with_menu(ctype: &str) -> Option<gio::Menu> {
     (!seen.is_empty()).then_some(apps)
 }
 
+/// "Open Directory In ▸ <editor>" for the installed text and code editors,
+/// each item running `action` with the editor's app id.
+fn editors_menu(action: &str) -> Option<gio::Menu> {
+    let editors = integration::folder_editors();
+    let apps = gio::Menu::new();
+    for app in &editors {
+        let Some(id) = app.id() else { continue };
+        let mi = gio::MenuItem::new(Some(&app.display_name()), None);
+        mi.set_action_and_target_value(Some(action), Some(&id.to_variant()));
+        apps.append_item(&mi);
+    }
+    (!editors.is_empty()).then_some(apps)
+}
+
 impl Win {
     pub(super) fn item_menu(&self) -> gio::Menu {
         let items = self.selected_items();
@@ -100,10 +114,16 @@ impl Win {
         m.append_section(None, &edit);
 
         if single_dir {
-            m.append_section(None, &section(&[
+            let here = section(&[
                 ("Pin to Pane", "win.bookmark-selected"),
                 ("Open Terminal Here", "win.open-terminal-selected"),
-            ]));
+            ]);
+            if single.is_some_and(|i| i.local_path.is_some()) {
+                if let Some(editors) = editors_menu("win.open-selected-dir-in") {
+                    here.append_submenu(Some("Open Directory In"), &editors);
+                }
+            }
+            m.append_section(None, &here);
         }
 
         if items.iter().all(|i| i.local_path.is_some()) {
@@ -136,11 +156,17 @@ impl Win {
             m.append_section(None, &section(&[("Empty Trash…", "win.empty-trash")]));
             return m;
         }
-        m.append_section(None, &section(&[
+        let here = section(&[
             ("New Folder…", "win.new-folder"),
             ("Paste", "win.paste"),
             ("Open Terminal Here", "win.open-terminal"),
-        ]));
+        ]);
+        if self.cur().path().is_some() {
+            if let Some(editors) = editors_menu("win.open-dir-in") {
+                here.append_submenu(Some("Open Directory In"), &editors);
+            }
+        }
+        m.append_section(None, &here);
         m.append_section(None, &sort_menu());
         m.append_section(None, &section(&[
             ("Select All", "win.select-all"),
