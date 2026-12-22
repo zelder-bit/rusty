@@ -7,7 +7,8 @@
 //! `listing` (loading, sorting, filter and status bar), `banner`, `views`
 //! (tiles, details list, thumbnails, drag source), `pane` (sidebar),
 //! `personalize` (accent/mode popover), `chats` (the recent chats panel),
-//! `menus`, `actions`, `clipboard`, `ai` and `smart_drop`.
+//! `menus`, `actions`, `clipboard`, `ai`, `smart_drop` and `picker` (the
+//! window as an open or save dialog).
 
 mod actions;
 mod app_actions;
@@ -22,6 +23,7 @@ mod menus;
 mod navigation;
 mod pane;
 mod personalize;
+pub mod picker;
 mod signals;
 mod smart_drop;
 mod updates;
@@ -113,6 +115,8 @@ pub struct Win {
     smart_zone: gtk::Revealer,
     swatches: RefCell<Vec<(gtk::Button, crate::settings::Accent)>>,
     volume_monitor: gio::VolumeMonitor,
+    /// Set when this window is an open or save dialog (see picker.rs).
+    pick: Option<picker::Picker>,
     banner_gen: Rc<Cell<u64>>,
     /// Typed per-cell data for the tile and list factories (see views.rs).
     cells: views::Cells,
@@ -156,6 +160,10 @@ fn all_windows() -> Vec<Rc<Win>> {
 
 impl Win {
     pub fn new(app: &gtk::Application, folder: Option<gio::File>, select: Select) -> Rc<Self> {
+        Self::create(app, folder, select, None)
+    }
+
+    fn create(app: &gtk::Application, folder: Option<gio::File>, select: Select, pick: Option<picker::Picker>) -> Rc<Self> {
         let (w, h, view) = {
             let sh = shared();
             let s = sh.settings.borrow();
@@ -171,10 +179,12 @@ impl Win {
         window.add_css_class("rusty");
         let folder = folder.unwrap_or_else(|| gio::File::for_path(glib::home_dir()));
 
-        let win = Rc::new_cyclic(|weak: &Weak<Win>| Self::build(app, window, weak, folder.clone()));
+        let win = Rc::new_cyclic(|weak: &Weak<Win>| Self::build(app, window, weak, folder.clone(), pick));
         win.init_actions();
-        win.init_ai();
-        win.init_smart_drop();
+        if win.pick.is_none() {
+            win.init_ai();
+            win.init_smart_drop();
+        }
         win.install_view_shortcuts();
         win.connect_signals();
         win.apply_view(view);
@@ -182,6 +192,7 @@ impl Win {
         win.connect_sort_header();
         win.build_pane();
         win.navigate(folder, false, select);
+        win.connect_picker();
         win
     }
 

@@ -178,7 +178,7 @@ impl ScrollDialog {
 /// The flat, undecorated modal window every dialog uses, and the padded
 /// vertical box its content goes in.
 fn frame(parent: &impl IsA<gtk::Window>, spacing: i32) -> (gtk::Window, gtk::Box) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).decorated(false).build();
+    let win = gtk::Window::builder().transient_for(parent).destroy_with_parent(true).modal(true).decorated(false).build();
     win.add_css_class("rusty-dialog");
     let bx = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)

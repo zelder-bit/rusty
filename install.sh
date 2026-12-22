@@ -45,7 +45,19 @@ refresh_icon_cache() {
 
 if [ "$UNINSTALL" = 1 ]; then
   # Hand folders back to Thunar first, while the binary still exists.
-  [ -x "$BIN" ] && "$BIN" --unset-default || true
+  # Other apps' file dialogs too: they'd stop opening without the binary.
+  # Both are settings of the user, so under sudo they're undone as that user.
+  as_user() {
+    if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+      local run
+      run="/run/user/$(id -u "$SUDO_USER")"
+      sudo -u "$SUDO_USER" -H env XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" "$@"
+    else
+      "$@"
+    fi
+  }
+  [ -x "$BIN" ] && as_user "$BIN" --unset-default || true
+  [ -x "$BIN" ] && as_user "$BIN" --unset-file-dialogs || true
   rm -f "$BIN" "$APPS/rusty.desktop" "$HELPERS/rusty.desktop" "$ICONS/scalable/apps/rusty.svg"
   refresh_icon_cache
   command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true

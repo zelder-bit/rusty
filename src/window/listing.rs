@@ -200,7 +200,13 @@ impl Win {
 
     fn update_empty(&self) {
         if self.selection.n_items() == 0 {
-            self.empty.set_text(if self.search.text().is_empty() { "This folder is empty" } else { "No matches" });
+            self.empty.set_text(if !self.search.text().is_empty() {
+                "No matches"
+            } else if self.picker_hides_items() {
+                "Nothing here can be chosen"
+            } else {
+                "This folder is empty"
+            });
             self.view_stack.set_visible_child_name("empty");
         } else {
             let v = shared().settings.borrow().view;
@@ -221,6 +227,7 @@ impl Win {
             }
         }
         self.status.set_text(&txt);
+        self.update_picker();
     }
 }
 

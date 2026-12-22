@@ -3,7 +3,7 @@
 use gtk::{gio, glib, prelude::*};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "io.github.zelder_bit.Rusty";
 pub const DESKTOP_ID: &str = "rusty.desktop";
@@ -182,19 +182,38 @@ fn service_files() -> Option<[(PathBuf, String); 2]> {
 /// serving; otherwise the background daemon is started.
 pub fn start_serving(action: &str) {
     let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else { return };
-    let running = conn
-        .call_sync(
-            Some("org.freedesktop.DBus"),
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus",
-            "NameHasOwner",
-            Some(&(APP_ID,).to_variant()),
-            Some(glib::VariantTy::new("(b)").unwrap()),
-            gio::DBusCallFlags::NONE,
-            2000,
-            gio::Cancellable::NONE,
-        )
-        .is_ok_and(|r| r.child_get::<bool>(0));
+    if activate_running(&conn, action) {
+        return;
+    }
+    if let Some(exe) = installed_exe() {
+        // Detached: it keeps running after this command exits.
+        let _ = std::process::Command::new(exe)
+            .arg("--daemon")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
+}
+
+fn has_owner(conn: &gio::DBusConnection, name: &str) -> bool {
+    conn.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        Some(&(name,).to_variant()),
+        Some(glib::VariantTy::new("(b)").unwrap()),
+        gio::DBusCallFlags::NONE,
+        2000,
+        gio::Cancellable::NONE,
+    )
+    .is_ok_and(|r| r.child_get::<bool>(0))
+}
+
+/// Activate an `app.*` action in the Rusty that is already running, if one is.
+fn activate_running(conn: &gio::DBusConnection, action: &str) -> bool {
+    let running = has_owner(conn, APP_ID);
     if running {
         // org.gtk.Actions on the running GApplication: activate(name, [], {}).
         let path = format!("/{}", APP_ID.replace('.', "/"));
@@ -210,15 +229,8 @@ pub fn start_serving(action: &str) {
             2000,
             gio::Cancellable::NONE,
         );
-    } else if let Some(exe) = installed_exe() {
-        // Detached: it keeps running after this command exits.
-        let _ = std::process::Command::new(exe)
-            .arg("--daemon")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
     }
+    running
 }
 
 /// Ask the session bus to re-read its service files.
@@ -241,15 +253,19 @@ fn write_service_files() -> Result<(), String> {
         return Err("couldn't find the Rusty binary for \"Show in folder\"".into());
     };
     for (path, text) in files {
-        if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
-            continue;
-        }
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        write_if_changed(&path, &text)?;
     }
     Ok(())
+}
+
+fn write_if_changed(path: &Path, text: &str) -> Result<(), String> {
+    if fs::read_to_string(path).ok().as_deref() == Some(text) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Keep the files current while Rusty is the default (they arrived in
@@ -303,6 +319,225 @@ pub fn unset_default() -> Vec<String> {
                 }
             }
         }
+    }
+    problems
+}
+
+// ---------- other apps' file dialogs (xdg-desktop-portal) ----------
+//
+// Three files make xdg-desktop-portal ask Rusty: `rusty.portal` says Rusty
+// can show file dialogs, a D-Bus service file starts it on request, and the
+// user's portals.conf prefers it. The last one is the switch: without it the
+// other two do nothing. The portal reads them only when it starts.
+
+/// The first xdg-desktop-portal that looks for `.portal` files in the user's data folder.
+const PORTAL_NEEDED: (u32, u32, u32) = (1, 20, 1);
+const PORTAL_SERVICE: &str = "xdg-desktop-portal.service";
+const PORTAL_DIR: &str = "xdg-desktop-portal";
+const PREFERRED: &str = "preferred";
+/// Group of ours in the user's conf (the portal reads only "preferred") with
+/// the value to put back when switched off; empty if there was none.
+const BEFORE: (&str, &str) = ("Rusty", "FileChooserBefore");
+
+fn dialog_service_files() -> Option<[(PathBuf, String); 2]> {
+    let exe = installed_exe()?;
+    let data = glib::user_data_dir();
+    let note = format!("{SERVICE_MARK} so it can show other apps' file dialogs; removed by rusty --unset-file-dialogs.\n");
+    let (name, interface) = (crate::portal::NAME, crate::portal::INTERFACE);
+    Some([
+        (
+            data.join(PORTAL_DIR).join("portals").join("rusty.portal"),
+            format!("{note}[portal]\nDBusName={name}\nInterfaces={interface};\n"),
+        ),
+        (
+            data.join("dbus-1").join("services").join(format!("{name}.service")),
+            format!("{note}[D-BUS Service]\nName={name}\nExec={} --gapplication-service\n", exe.display()),
+        ),
+    ])
+}
+
+/// portals.conf names in the order the portal tries them in each folder.
+fn portals_conf_names() -> Vec<String> {
+    let desktops = std::env::var("XDG_CURRENT_DESKTOP").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "XFCE".into());
+    let mut names: Vec<String> =
+        desktops.split(':').filter(|d| !d.is_empty()).map(|d| format!("{}-portals.conf", d.to_lowercase())).collect();
+    names.push("portals.conf".into());
+    names
+}
+
+fn first_portals_conf(folders: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let names = portals_conf_names();
+    folders.into_iter().flat_map(|d| names.iter().map(move |n| d.join(PORTAL_DIR).join(n)).collect::<Vec<_>>()).find(|p| p.is_file())
+}
+
+fn user_portals_conf() -> Option<PathBuf> {
+    first_portals_conf([glib::user_config_dir()])
+}
+
+/// The conf in use without one in the user's config folder. The portal reads
+/// only the first it finds, so ours has to repeat what this one says.
+fn system_portals_conf() -> String {
+    let folders = glib::system_config_dirs()
+        .into_iter()
+        .chain([PathBuf::from("/etc"), glib::user_data_dir()])
+        .chain(glib::system_data_dirs())
+        .chain([PathBuf::from("/usr/share")]);
+    first_portals_conf(folders).and_then(|p| fs::read_to_string(p).ok()).unwrap_or_else(|| "[preferred]\ndefault=gtk;\n".into())
+}
+
+/// `conf` with Rusty first (`on`) or absent in the list of programs for file
+/// dialogs. Everything else in it is kept.
+fn prefer_rusty(conf: &str, on: bool) -> Result<String, String> {
+    let kf = glib::KeyFile::new();
+    let bad = |e: glib::Error| format!("portals.conf: {}", e.message());
+    kf.load_from_data(conf, glib::KeyFileFlags::KEEP_COMMENTS | glib::KeyFileFlags::KEEP_TRANSLATIONS).map_err(bad)?;
+    let list = |key: &str| kf.string_list(PREFERRED, key).map(|l| l.iter().map(|s| s.to_string()).collect::<Vec<_>>()).ok();
+    let current = list(crate::portal::INTERFACE);
+    let is_on = current.as_ref().is_some_and(|l| l.iter().any(|p| p == HELPER_NAME));
+    if on && !is_on {
+        let before = kf.value(PREFERRED, crate::portal::INTERFACE).unwrap_or_default();
+        kf.set_value(BEFORE.0, BEFORE.1, &before);
+    } else if !on {
+        let before = kf.value(BEFORE.0, BEFORE.1).ok();
+        let _ = kf.remove_group(BEFORE.0);
+        // If the user has since taken Rusty out by hand, their edit stands.
+        if let Some(before) = before.filter(|_| is_on) {
+            if before.is_empty() {
+                kf.remove_key(PREFERRED, crate::portal::INTERFACE).map_err(bad)?;
+            } else {
+                kf.set_value(PREFERRED, crate::portal::INTERFACE, &before);
+            }
+            return Ok(kf.to_data().to_string());
+        }
+    }
+    let mut programs = match (current, on) {
+        (Some(l), _) => l,
+        (None, true) => list("default").unwrap_or_else(|| vec!["gtk".into()]),
+        (None, false) => return Ok(kf.to_data().to_string()),
+    };
+    // "none" anywhere in the list switches file dialogs off altogether.
+    programs.retain(|p| p != HELPER_NAME && !(on && p == "none"));
+    if on {
+        programs.insert(0, HELPER_NAME.into());
+    }
+    if programs.is_empty() {
+        kf.remove_key(PREFERRED, crate::portal::INTERFACE).map_err(bad)?;
+    } else {
+        kf.set_value(PREFERRED, crate::portal::INTERFACE, &format!("{};", programs.join(";")));
+    }
+    Ok(kf.to_data().to_string())
+}
+
+/// Whether other apps' file dialogs are set to come from Rusty.
+pub fn has_file_dialogs() -> bool {
+    let Some(text) = user_portals_conf().and_then(|p| fs::read_to_string(p).ok()) else { return false };
+    let kf = glib::KeyFile::new();
+    kf.load_from_data(&text, glib::KeyFileFlags::NONE).is_ok()
+        && kf.string_list(PREFERRED, crate::portal::INTERFACE).is_ok_and(|l| l.iter().any(|p| p == HELPER_NAME))
+}
+
+/// Write the files that make the portal ask Rusty. Also run at start-up while
+/// switched on, in case the binary has moved or the system's conf changed.
+pub fn write_dialog_files() -> Result<(), String> {
+    let files = dialog_service_files().ok_or("couldn't find the Rusty binary for file dialogs")?;
+    for (path, text) in files {
+        write_if_changed(&path, &text)?;
+    }
+    // A conf of the user's own is edited; otherwise ours is a copy of the system's.
+    let existing = user_portals_conf();
+    let path = existing.unwrap_or_else(|| glib::user_config_dir().join(PORTAL_DIR).join(&portals_conf_names()[0]));
+    let own = match fs::read_to_string(&path) {
+        Ok(text) => Some(text).filter(|t| !t.starts_with(SERVICE_MARK)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let text = match own {
+        Some(text) => prefer_rusty(&text, true)?,
+        None => format!(
+            "{SERVICE_MARK} from the system's file; rewritten when Rusty starts, removed by rusty --unset-file-dialogs.\n{}",
+            prefer_rusty(&system_portals_conf(), true)?
+        ),
+    };
+    write_if_changed(&path, &text)
+}
+
+fn remove_dialog_files() -> Result<(), String> {
+    // The conf first: it is what sends the portal to Rusty.
+    if let Some(path) = user_portals_conf() {
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if text.starts_with(SERVICE_MARK) {
+            fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        } else {
+            write_if_changed(&path, &prefer_rusty(&text, false)?)?;
+        }
+    }
+    for (path, _) in dialog_service_files().into_iter().flatten() {
+        if fs::read_to_string(&path).is_ok_and(|t| t.starts_with(SERVICE_MARK)) {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Ok(())
+}
+
+/// "xdg-desktop-portal 1.20.3" as numbers.
+fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
+    let mut n = text.split_whitespace().last()?.split('.').map(|p| p.parse::<u32>().ok());
+    Some((n.next()??, n.next()??, n.next().flatten().unwrap_or(0)))
+}
+
+/// Check that the installed xdg-desktop-portal can use Rusty.
+fn check_portal_version() -> Result<(), String> {
+    let kf = glib::KeyFile::new();
+    let exe = kf
+        .load_from_data_dirs("dbus-1/services/org.freedesktop.portal.Desktop.service", glib::KeyFileFlags::NONE)
+        .and_then(|_| kf.string("D-BUS Service", "Exec"))
+        .map_err(|_| "xdg-desktop-portal is not installed, so other apps can't ask Rusty for files".to_string())?;
+    let out = std::process::Command::new(exe.split_whitespace().next().unwrap_or_default()).arg("--version").output();
+    let found = out.ok().and_then(|o| parse_version(&String::from_utf8_lossy(&o.stdout)));
+    match found {
+        Some(v) if v >= PORTAL_NEEDED => Ok(()),
+        Some((a, b, c)) => {
+            let (x, y, z) = PORTAL_NEEDED;
+            Err(format!("this needs xdg-desktop-portal {x}.{y}.{z} or newer; {a}.{b}.{c} is installed"))
+        }
+        None => Err("couldn't tell which version of xdg-desktop-portal is installed".into()),
+    }
+}
+
+/// Have other apps' open and save dialogs come from Rusty, or stop that.
+/// Returns the problems hit, if any. `serve_action` makes a running Rusty
+/// start answering. Blocks while the portal restarts, and the portal waits
+/// for Rusty then, so never call this on the UI thread.
+pub fn set_file_dialogs(on: bool, serve_action: &str) -> Vec<String> {
+    let was_on = has_file_dialogs();
+    let written = if on { check_portal_version().and_then(|_| write_dialog_files()) } else { remove_dialog_files() };
+    if let Err(e) = written {
+        return vec![e];
+    }
+    if !on && !was_on {
+        return vec![]; // nothing to undo, so leave the portal running
+    }
+    let mut problems = vec![];
+    if let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+        reload_bus_config(&conn);
+        if on && activate_running(&conn, serve_action) {
+            // One started before an update that brought this can't answer, and
+            // no second Rusty can start beside it. Switch off again, or other
+            // apps would have no file dialogs at all.
+            let answering = (0..20).any(|i| {
+                std::thread::sleep(std::time::Duration::from_millis(if i == 0 { 0 } else { 100 }));
+                has_owner(&conn, crate::portal::NAME)
+            });
+            if !answering {
+                problems.push("an older Rusty is still running; quit it (or log out and back in), then switch this on again".into());
+                problems.extend(remove_dialog_files().err());
+                reload_bus_config(&conn);
+            }
+        }
+    }
+    let restarted = std::process::Command::new("systemctl").args(["--user", "try-restart", PORTAL_SERVICE]).output();
+    if !restarted.is_ok_and(|o| o.status.success()) {
+        problems.push("couldn't restart xdg-desktop-portal; log out and back in for this to take effect".into());
     }
     problems
 }
@@ -400,4 +635,53 @@ pub fn run_in_terminal(dir: &std::path::Path, argv: &[String]) -> Result<(), Str
         }
     }
     Err("Couldn't find a terminal to open".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dialogs(conf: &str) -> Option<String> {
+        let kf = glib::KeyFile::new();
+        kf.load_from_data(conf, glib::KeyFileFlags::NONE).unwrap();
+        kf.string(PREFERRED, crate::portal::INTERFACE).ok().map(|s| s.to_string())
+    }
+
+    #[test]
+    fn portals_conf_keeps_the_rest() {
+        let xfce = "[preferred]\ndefault=gtk;\norg.freedesktop.impl.portal.Wallpaper=xapp;gtk;\n";
+        let on = prefer_rusty(xfce, true).unwrap();
+        assert_eq!(dialogs(&on).as_deref(), Some("rusty;gtk;"));
+        assert!(on.contains("default=gtk;") && on.contains("Wallpaper=xapp;gtk;"));
+        assert_eq!(prefer_rusty(&on, true).unwrap(), on, "switching on twice changes nothing");
+
+        // A user's own choice comes back when Rusty is switched off.
+        let own = "# mine\n[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=kde;gtk\n";
+        let on = prefer_rusty(own, true).unwrap();
+        assert_eq!(dialogs(&on).as_deref(), Some("rusty;kde;gtk;"));
+        let off = prefer_rusty(&on, false).unwrap();
+        assert_eq!(off.trim_end(), own.trim_end());
+        for own in ["[preferred]\ndefault=gtk;\n", "[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=none\n"] {
+            let on = prefer_rusty(&prefer_rusty(own, true).unwrap(), true).unwrap();
+            assert!(dialogs(&on).unwrap().starts_with("rusty;"));
+            assert_eq!(prefer_rusty(&on, false).unwrap().trim_end(), own.trim_end());
+        }
+        // An edit made while it was on is kept.
+        let edited = prefer_rusty(own, true).unwrap().replace("=rusty;kde;gtk;", "=lxqt;");
+        assert_eq!(dialogs(&prefer_rusty(&edited, false).unwrap()).as_deref(), Some("lxqt;"));
+
+        let none = prefer_rusty("[preferred]\ndefault=none\n", true).unwrap();
+        assert_eq!(dialogs(&none).as_deref(), Some("rusty;"));
+        assert_eq!(dialogs(&prefer_rusty(&none, false).unwrap()), None);
+        assert_eq!(prefer_rusty(xfce, false).unwrap(), xfce);
+        assert!(prefer_rusty("not a conf", true).is_err(), "never overwrite what we can't read");
+    }
+
+    #[test]
+    fn portal_versions() {
+        assert_eq!(parse_version("xdg-desktop-portal 1.20.3\n"), Some((1, 20, 3)));
+        assert_eq!(parse_version("xdg-desktop-portal 1.22"), Some((1, 22, 0)));
+        assert_eq!(parse_version("what"), None);
+        assert!((1, 18, 4) < PORTAL_NEEDED && (1, 22, 0) > PORTAL_NEEDED);
+    }
 }

@@ -34,7 +34,7 @@ window.rusty headerbar {
 .pane-section { color: #e8d9b4; letter-spacing: 2px; }
 
 /* Stone buttons with a chunky bevel; pressed ones sink in */
-window.rusty headerbar button, window.rusty-dialog button, .settings-box togglebutton {
+window.rusty headerbar button, window.rusty-dialog button, window.rusty .picker-bar button, .settings-box togglebutton {
   background-color: #77776f;
   background-image: url("file://@@tex@@/stone.png");
   color: #fbf6ea;
@@ -43,12 +43,12 @@ window.rusty headerbar button, window.rusty-dialog button, .settings-box toggleb
   text-shadow: 2px 2px rgba(0,0,0,0.6);
   margin: 0 2px;
 }
-window.rusty headerbar button:hover, window.rusty-dialog button:hover, .settings-box togglebutton:hover {
+window.rusty headerbar button:hover, window.rusty-dialog button:hover, window.rusty .picker-bar button:hover, .settings-box togglebutton:hover {
   background-image: linear-gradient(rgba(255,255,255,0.12), rgba(255,255,255,0.12)), url("file://@@tex@@/stone.png");
   border-color: @rusty_accent;
 }
 window.rusty headerbar button:checked, .settings-box togglebutton:checked,
-window.rusty headerbar button:active, window.rusty-dialog button:active {
+window.rusty headerbar button:active, window.rusty-dialog button:active, window.rusty .picker-bar button:active {
   background-color: @rusty_accent;
   background-image: url("file://@@tex@@/speckle.png");
   color: white;
@@ -61,7 +61,7 @@ window.rusty headerbar button.nav {
   min-width: 30px; min-height: 30px;
 }
 window.rusty headerbar button.nav:hover { background-color: #77776f; border-color: @rusty_accent; }
-window.rusty-dialog button.suggested { background-color: @rusty_accent; background-image: url("file://@@tex@@/speckle.png"); }
+window.rusty-dialog button.suggested, window.rusty .picker-bar button.suggested { background-color: @rusty_accent; background-image: url("file://@@tex@@/speckle.png"); }
 window.rusty-dialog button.destructive { background-color: #a8322a; background-image: url("file://@@tex@@/speckle.png"); }
 window.rusty-dialog { border-top: 8px solid @rusty_accent; }
 
@@ -148,7 +148,7 @@ columnview.details > listview > row:selected {
 }
 
 /* Entries, popovers, banner, status */
-.crumbs entry, .searchbar entry, window.rusty-dialog entry {
+.crumbs entry, .searchbar entry, window.rusty-dialog entry, window.rusty .picker-bar entry {
   background-color: #14110f;
   color: #f3ead8;
   border: 2px solid #8b8b84;

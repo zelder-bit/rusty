@@ -20,6 +20,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 - **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`)
 - **Personalize**: an accent colour and seven modes: XFCE theme, Light, Dark, Aero, Blocks, Retro and Bubble Wrap
 - **XFCE integration**: shows up in *Default Applications*, and opens for "Show in folder" from Firefox, Chromium and Flatpak apps
+- **Open and save dialogs** (optional): choose files for other apps in Rusty, with your tiles, pane and mode
 - **Updates itself** from GitHub releases (daily check, can be turned off)
 
 ### Recent chats
@@ -57,6 +58,19 @@ Installs the latest release to `~/.local` (x86_64 and aarch64, needs GTK 4.8+). 
 From a clone: `./install.sh`. System-wide: `sudo PREFIX=/usr/local ./install.sh`. Remove: `./install.sh --uninstall`.
 
 `rusty --set-default` / `--unset-default` switch the default file manager, and `rusty --update` updates from a terminal.
+
+### Other apps' open and save dialogs
+
+Off by default. Turn it on with Personalize › **Use Rusty for other apps' file dialogs**, or `rusty --set-file-dialogs`; `--unset-file-dialogs` turns it off again. It needs xdg-desktop-portal 1.20.1 or newer (Debian 13, Ubuntu 26.04).
+
+It covers apps that ask the desktop for their dialogs (xdg-desktop-portal): most Flatpak apps, Chromium, and newer GTK 4 apps. Some GTK 3 apps only do so when started with `GTK_USE_PORTAL=1`, and apps that draw their own dialog keep it.
+
+If Rusty itself won't start, this gives the usual dialogs back:
+
+```sh
+rm ~/.config/xdg-desktop-portal/xfce-portals.conf
+systemctl --user restart xdg-desktop-portal
+```
 
 Your GTK theme's colours only apply if it ships a `gtk-4.0` folder (Greybird doesn't yet); otherwise pick Light or Dark in Personalize.
 

@@ -208,7 +208,8 @@ impl Win {
 
         self.window.connect_close_request(glib::clone!(#[strong] w, move |win| {
             let sh = shared();
-            if !win.is_maximized() {
+            let picking = w.upgrade().is_some_and(|s| s.pick.is_some());
+            if !win.is_maximized() && !picking {
                 let (ww, hh) = win.default_size();
                 if ww > 0 && hh > 0 {
                     sh.settings.borrow_mut().window = (ww, hh);
@@ -216,6 +217,7 @@ impl Win {
             }
             sh.settings.borrow().save();
             if let Some(s) = w.upgrade() {
+                s.cancel_pick();
                 if let Some(m) = s.st.borrow_mut().monitor.take() {
                     m.cancel();
                 }
@@ -235,6 +237,10 @@ impl Win {
     pub(super) fn open_item(self: &Rc<Self>, it: &FileItem, app: Option<gio::AppInfo>) {
         if it.is_dir && app.is_none() {
             self.navigate(it.location(), true, Select::none());
+            return;
+        }
+        if self.pick.is_some() {
+            self.activate_in_picker(it);
             return;
         }
         let ctx = WidgetExt::display(&self.window).app_launch_context();

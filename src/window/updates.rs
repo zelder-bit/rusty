@@ -146,7 +146,7 @@ thread_local! {
 /// The relaunch waits for this process to exit, so it becomes the new
 /// primary instance instead of handing its folders back to us.
 fn restart(app: &gtk::Application, exe: &std::path::Path) {
-    let uris: Vec<String> = all_windows().iter().map(|w| w.cur.borrow().uri().to_string()).collect();
+    let uris: Vec<String> = all_windows().iter().filter(|w| w.pick.is_none()).map(|w| w.cur.borrow().uri().to_string()).collect();
     let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; shift; exec \"$@\"";
     let spawned = std::process::Command::new("sh")
         .args(["-c", script, "rusty-restart", &std::process::id().to_string()])
@@ -154,7 +154,10 @@ fn restart(app: &gtk::Application, exe: &std::path::Path) {
         .args(&uris)
         .spawn();
     if spawned.is_ok() {
-        app.activate_action("quit", None);
+        // Not the "quit" action, which only closes a picker if one is in front.
+        for w in app.windows() {
+            w.close();
+        }
         // A `--daemon` instance stays up without windows; this one must exit.
         app.quit();
     }

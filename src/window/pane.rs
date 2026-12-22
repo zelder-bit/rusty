@@ -112,7 +112,7 @@ impl Win {
 
         // ---- Agents: only once a coding agent has left sessions on disk
         self.st.borrow_mut().chats_button = None;
-        if crate::chats::any_available() {
+        if self.pick.is_none() && crate::chats::any_available() {
             self.pane_section("AGENTS");
             add(PaneRow {
                 label: "Recent chats",

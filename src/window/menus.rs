@@ -84,6 +84,13 @@ impl Win {
     pub(super) fn item_menu(&self) -> gio::Menu {
         let items = self.selected_items();
         let m = gio::Menu::new();
+        if self.pick.is_some() {
+            m.append(Some("Copy Path"), Some("win.copy-path"));
+            if matches!(items.as_slice(), [one] if one.is_dir) {
+                m.append(Some("Pin to Pane"), Some("win.bookmark-selected"));
+            }
+            return m;
+        }
         if self.in_trash() {
             m.append_section(None, &section(&[("Restore", "win.restore"), ("Delete Permanently…", "win.delete")]));
             return m;
@@ -152,6 +159,12 @@ impl Win {
 
     pub(super) fn background_menu(&self) -> gio::Menu {
         let m = gio::Menu::new();
+        if self.pick.is_some() {
+            m.append_section(None, &section(&[("New Folder…", "win.new-folder")]));
+            m.append_section(None, &sort_menu());
+            m.append_section(None, &section(&[("Show Hidden Files", "app.show-hidden"), ("Pin Folder to Pane", "win.bookmark")]));
+            return m;
+        }
         if self.in_trash() {
             m.append_section(None, &section(&[("Empty Trash…", "win.empty-trash")]));
             return m;

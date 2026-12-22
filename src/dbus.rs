@@ -84,28 +84,33 @@ pub fn serve(app: &gtk::Application) {
         },
     );
     std::mem::forget(watch.downgrade());
-    // RequestName directly rather than g_bus_own_name: gio-rs panics when
-    // that reports a lost name with no connection (as the app exits). The bus
-    // drops the name when the process does. Flag 2 replaces an owner that
-    // allows it; Thunar allows no replacement, so behind it we are queued
-    // (reply 2) and get the name once it exits. We don't allow replacement
-    // ourselves, so a Thunar started later can't take the name from us.
+    // Thunar allows no replacement, so behind it we are queued and get the
+    // name once it exits.
+    request_name(&conn, NAME, glib::clone!(#[strong] conn, move |queued| {
+        if queued {
+            quit_idle_thunar(&conn);
+        }
+    }));
+}
+
+/// Ask for a well-known bus name; `done` hears whether we are queued behind
+/// another owner. RequestName directly rather than g_bus_own_name: gio-rs
+/// panics when that reports a lost name with no connection (as the app
+/// exits). The bus drops the name when the process does. Flag 2 replaces an
+/// owner that allows it (reply 2: it doesn't, we are queued). We don't allow
+/// replacement ourselves, so a program started later can't take the name.
+pub fn request_name(conn: &gio::DBusConnection, name: &str, done: impl FnOnce(bool) + 'static) {
     conn.call(
         Some("org.freedesktop.DBus"),
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
         "RequestName",
-        Some(&(NAME, 2u32).to_variant()),
+        Some(&(name, 2u32).to_variant()),
         Some(glib::VariantTy::new("(u)").unwrap()),
         gio::DBusCallFlags::NONE,
         -1,
         gio::Cancellable::NONE,
-        glib::clone!(#[strong] conn, move |reply| {
-            let queued = reply.is_ok_and(|r| r.child_get::<u32>(0) == 2);
-            if queued {
-                quit_idle_thunar(&conn);
-            }
-        }),
+        move |reply| done(reply.is_ok_and(|r| r.child_get::<u32>(0) == 2)),
     );
 }
 

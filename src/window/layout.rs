@@ -1,6 +1,6 @@
 //! Building the window's widgets.
 
-use super::{State, Win, ai, chats, menus, personalize, smart_drop, views};
+use super::{State, Win, ai, chats, menus, personalize, picker, smart_drop, views};
 use crate::fileops::FileItem;
 use crate::settings::{SortKey, View};
 use crate::shared;
@@ -42,9 +42,15 @@ struct FileViews {
 }
 
 impl Win {
-    pub(super) fn build(app: &gtk::Application, window: gtk::ApplicationWindow, weak: &Weak<Win>, folder: gio::File) -> Self {
+    pub(super) fn build(
+        app: &gtk::Application,
+        window: gtk::ApplicationWindow,
+        weak: &Weak<Win>,
+        folder: gio::File,
+        pick: Option<picker::Picker>,
+    ) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let hdr = header_bar(&window, &root);
+        let hdr = header_bar(&window, &root, pick.is_some());
 
         // ---------------- body: pane | main
         let body = gtk::Box::builder().vexpand(true).build();
@@ -102,6 +108,9 @@ impl Win {
 
         let fv = file_views(&main, weak);
         let sa = status_area(&main);
+        if let Some(p) = &pick {
+            main.append(&p.bar);
+        }
 
         let win = Win {
             window,
@@ -139,6 +148,7 @@ impl Win {
             smart_zone,
             swatches: RefCell::new(vec![]),
             volume_monitor: gio::VolumeMonitor::get(),
+            pick,
             banner_gen: Rc::new(Cell::new(0)),
             cells: views::Cells::default(),
             st: RefCell::new(State::default()),
@@ -151,7 +161,8 @@ impl Win {
 }
 
 /// The header bar (inside `root` with a system titlebar, else as the titlebar).
-fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons {
+/// A picker's has no terminal, AI, Personalize or menu buttons.
+fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box, picking: bool) -> HeaderButtons {
     let hb = gtk::HeaderBar::new();
     hb.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     if shared().settings.borrow().system_titlebar {
@@ -185,6 +196,7 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons
         ("utilities-terminal-symbolic", "Open Terminal Here (F4)", "win.open-terminal"),
     ] {
         let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).action_name(action).valign(gtk::Align::Center).build();
+        b.set_visible(!(picking && action == "win.open-terminal"));
         tools.append(&b);
     }
     let ask = gtk::MenuButton::builder()
@@ -192,12 +204,13 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons
         .tooltip_text("Summarize, explain, tidy up, rename or search this folder with AI")
         .valign(gtk::Align::Center)
         .menu_model(&ai::ask_menu(false, true))
+        .visible(!picking)
         .build();
     ask.add_css_class("ask-ai");
     tools.append(&ask);
     hb.pack_start(&tools);
 
-    let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").build();
+    let more = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Menu").visible(!picking).build();
     more.set_menu_model(Some(&menus::main_menu()));
     hb.pack_end(&more);
     for menu in [&ask, &more] {
@@ -206,7 +219,7 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box) -> HeaderButtons
         }
     }
 
-    let persona = gtk::MenuButton::builder().tooltip_text("Personalize").build();
+    let persona = gtk::MenuButton::builder().tooltip_text("Personalize").visible(!picking).build();
     persona.set_child(Some(&personalize::glyph()));
     hb.pack_end(&persona);
 
@@ -234,6 +247,9 @@ fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
                 return false;
             }
             let Some(s) = weak.upgrade() else { return true };
+            if s.pick.as_ref().is_some_and(|p| !p.shows(&it)) {
+                return false;
+            }
             let q = s.search.text().trim().to_lowercase();
             q.is_empty() || it.display.to_lowercase().contains(&q)
         })

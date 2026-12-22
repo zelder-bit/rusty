@@ -90,6 +90,7 @@ rusty/
 │   ├── archive.rs          compress to .zip / .tar.gz, extract .zip / .tar / .tar.gz
 │   ├── integration.rs      GTK bookmarks, default file manager, opening a terminal
 │   ├── dbus.rs             org.freedesktop.FileManager1 ("Show in folder" from other apps)
+│   ├── portal.rs           other apps' open and save dialogs (xdg-desktop-portal)
 │   ├── dialog.rs           the flat dialogs: small prompt / confirm ones and a larger scrollable one
 │   ├── style.rs            builds the CSS for the current mode and accent colour
 │   ├── aero.rs             Aero mode's background picture
@@ -128,6 +129,7 @@ rusty/
 │       ├── menus.rs        right-click menus and the ☰ menu
 │       ├── clipboard.rs    copy, cut, paste, drag and drop
 │       ├── personalize.rs  the Personalize popover
+│       ├── picker.rs       picker mode: the window as an open or save dialog
 │       ├── chats.rs        the Recent chats panel
 │       ├── ai.rs           the AI actions' menus, previews and results
 │       └── ai_settings.rs  the AI Settings dialog
@@ -159,6 +161,7 @@ mod fileops;
 mod integration;
 mod markdown;
 mod net;
+mod portal;
 mod settings;
 mod style;
 mod updates;
@@ -367,6 +370,7 @@ GTK uses it to make Rusty a **single-instance** app. The first `rusty` you start
 | --- | --- |
 | `--version` | prints the version and exits |
 | `--set-default`, `--unset-default` | makes Rusty the default file manager, or hands folders back to Thunar ([§9](#becoming-the-default-file-manager)), and exits |
+| `--set-file-dialogs`, `--unset-file-dialogs` | makes other apps' open and save dialogs come from Rusty, or stops that ([§18](#open-and-save-dialogs-for-other-apps)), and exits |
 | `--update` | installs the latest release if it's newer, and exits ([§17](#17-updatesrs-and-netrs-keeping-rusty-up-to-date)) |
 | `--daemon` | keeps Rusty running in the background with no window, ready to open folders; started at login ([§18](#18-dbusrs-show-in-folder-from-other-apps)) |
 
@@ -2500,6 +2504,29 @@ Making Rusty the default ([§9](#becoming-the-default-file-manager)) also writes
 * `~/.config/autostart/rusty-daemon.desktop` starts `rusty --daemon` at login, so Rusty holds the name from the start.
 
 `--daemon` keeps a Rusty running in the background with no windows ([§5](#command-line-options)), which also makes the first window open faster. `rusty --unset-default` removes both files, but only files carrying the marker, so it never deletes something you wrote yourself. If you'd rather not run the daemon, delete `rusty-daemon.desktop`: Rusty puts back a missing service file when it starts, but never the login item.
+
+### Open and save dialogs for other apps
+
+The dialog you get from **Open…** or **Save As…** in another app isn't the file manager. Many apps ask a background service, `xdg-desktop-portal`, and it asks a *backend* to show the dialog. On XFCE that is the GTK one, so being the default file manager changes nothing there. `portal.rs` makes Rusty a backend too:
+
+```
+app → xdg-desktop-portal → portals.conf → rusty (portal.rs) → a picker window (window/picker.rs)
+```
+
+It is a separate switch from the default file manager, because a fault here affects opening and saving in many apps. `integration::set_file_dialogs` writes three files:
+
+* `~/.local/share/xdg-desktop-portal/portals/rusty.portal` says that Rusty can show file dialogs. The portal looks in the user's folder since 1.20.1, so older versions are refused.
+* `~/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.rusty.service` starts Rusty when a dialog is asked for.
+* `~/.config/xdg-desktop-portal/xfce-portals.conf` prefers Rusty for file dialogs. **This one is the switch**; without it the other two do nothing. The portal reads only the first conf it finds, so Rusty's repeats the system's and changes one line. A conf you wrote yourself is edited in place, and its old value (kept in a `[Rusty]` group in the same file) comes back when you switch off.
+
+Then it restarts the portal, which reads these only when it starts. Two things to know:
+
+* The portal waits for its backends as it starts, so `set_file_dialogs` must never run on the UI thread: Rusty would be waiting for the portal while the portal waits for Rusty.
+* Only one Rusty runs at a time. If one from before an update is still running, it can't answer, so the switch goes back off and says so, rather than sending the portal to a program that won't reply.
+
+**Picker mode** is the ordinary window with a bar along the bottom. `Win::create` takes an optional `Picker`; `Win::open_picker` passes one, and everything else passes `None`. A picker must not change files by accident, so instead of switching off what's dangerous, it keeps only the actions named in `ACTIONS` and removes the rest. A new action is left out of pickers until someone adds it there. Files can't be dragged out, and dropping one on a picker shows it rather than moving it.
+
+The answer goes back through one callback, called exactly once: with the choice, or with `None` when the window closes any other way. **Extract To…** uses the same picker, without the portal.
 
 ---
 
