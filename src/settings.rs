@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-/// Colour scheme. `System` follows the XFCE (GTK) theme.
+/// Colour scheme. `System` follows the desktop's GTK theme.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -26,7 +26,7 @@ impl Mode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Mode::System => "XFCE theme",
+            Mode::System => "System theme",
             Mode::Light => "Light",
             Mode::Dark => "Dark",
             Mode::Aero => "Aero",
@@ -135,7 +135,7 @@ pub struct Settings {
     pub sort: SortKey,
     pub sort_reverse: bool,
     pub window: (i32, i32),
-    /// Use the window manager's (xfwm4) title bar instead of a GTK header bar.
+    /// Use the window manager's title bar instead of a GTK header bar.
     pub system_titlebar: bool,
     /// Look for a new release (at most daily) when Rusty starts.
     pub auto_update_check: bool,

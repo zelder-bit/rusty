@@ -12,35 +12,32 @@ SELF="$SRC/tests/desktops/check.sh"
 case "$DESKTOP" in
   xfce)
     export XDG_CURRENT_DESKTOP=XFCE
-    manager=(thunar --daemon); terminal=xfce4-terminal ;;
+    manager=(thunar --daemon); folders=thunar.desktop; terminal=xfce4-terminal ;;
   gnome)
     export XDG_CURRENT_DESKTOP=ubuntu:GNOME
-    manager=(nautilus --gapplication-service); terminal=ptyxis ;;
+    manager=(nautilus --gapplication-service); folders=org.gnome.Nautilus.desktop; terminal=ptyxis ;;
   kde)
     export XDG_CURRENT_DESKTOP=KDE
-    manager=(dolphin --daemon); terminal=konsole ;;
+    manager=(dolphin --daemon); folders=org.kde.dolphin.desktop; terminal=konsole ;;
   cinnamon)
     export XDG_CURRENT_DESKTOP=X-Cinnamon
-    manager=(nemo --no-default-window); terminal=gnome-terminal ;;
+    manager=(nemo --no-default-window); folders=nemo.desktop; terminal=gnome-terminal ;;
   mate) # Caja draws the desktop, so it runs from login to logout.
     export XDG_CURRENT_DESKTOP=MATE
-    manager=(caja --no-default-window --force-desktop); terminal=mate-terminal ;;
+    manager=(caja --no-default-window --force-desktop); folders=caja-folder-handler.desktop; terminal=mate-terminal ;;
   lxqt) # So does PCManFM-Qt.
     export XDG_CURRENT_DESKTOP=LXQt
-    manager=(pcmanfm-qt --desktop); terminal=qterminal ;;
+    manager=(pcmanfm-qt --desktop); folders=pcmanfm-qt.desktop; terminal=qterminal ;;
   *) echo "DESKTOP isn't set to a known desktop" >&2; exit 2 ;;
 esac
 
-checks=(becomes_default show_in_folder show_in_folder_manager_first show_in_folder_rusty_first turning_off opens_terminal)
+checks=(becomes_default show_in_folder show_in_folder_manager_first show_in_folder_rusty_first turning_off turning_off_after_choice turning_off_after_upgrade opens_terminal)
 case "$DESKTOP" in gnome | kde) checks+=(wayland_menu_entry) ;; esac
 
 known_failures() {
   case "$DESKTOP" in
-    xfce) echo turning_off ;; # leaves a mention of Rusty in mimeapps.list
-    gnome) echo show_in_folder_manager_first turning_off opens_terminal wayland_menu_entry ;;
-    kde) echo show_in_folder_manager_first turning_off wayland_menu_entry ;;
-    cinnamon) echo show_in_folder_manager_first turning_off ;;
-    mate | lxqt) echo show_in_folder_manager_first turning_off opens_terminal ;;
+    gnome | kde) echo show_in_folder_manager_first wayland_menu_entry ;;
+    cinnamon | mate | lxqt) echo show_in_folder_manager_first ;;
   esac
 }
 
@@ -59,6 +56,7 @@ install_rusty() {
   mkdir -p ~/.local/bin ~/.local/share/applications ~/Zebra
   cp /rusty ~/.local/bin/rusty
   sed "s|@BIN@|$HOME/.local/bin/rusty|g" "$SRC/data/rusty.desktop.in" >~/.local/share/applications/rusty.desktop
+  update-desktop-database ~/.local/share/applications
 }
 
 rusty() { ~/.local/bin/rusty "$@"; }
@@ -123,25 +121,56 @@ show_in_folder_rusty_first() {
   expect_rusty_shows_folder
 }
 
-# Off again: everything as it was, and nothing of Rusty's left behind.
-turning_off() {
-  local before after left
-  before="$(default_app)"
-  rusty --set-default
+# Off again: folders open in $1, and nothing of Rusty's is left behind.
+expect_undone() {
+  local after left
   rusty --unset-default
   after="$(default_app)"
   left="$(grep -rlis rusty ~/.config/mimeapps.list ~/.config/xfce4 ~/.config/autostart ~/.local/share/dbus-1 | xargs -r -n1 basename | xargs)"
   [ "$DESKTOP" = xfce ] || [ ! -e ~/.config/xfce4 ] || left="$left xfce4/"
-  echo "folders opened in ${before:-nothing}, now in ${after:-nothing}; left behind: ${left:-nothing}"
-  [ "$before" = "$after" ] && [ -z "$left" ]
+  echo "folders open in ${after:-nothing}; left behind: ${left:-nothing}"
+  [ "$after" = "$1" ] && [ -z "$left" ]
 }
 
+turning_off() {
+  rusty --set-default
+  expect_undone "$folders"
+}
+
+# The user had picked a file manager that isn't the desktop's own.
+turning_off_after_choice() {
+  printf '[Desktop Entry]\nType=Application\nName=Other\nExec=true %%U\nMimeType=inode/directory;\n' >~/.local/share/applications/other.desktop
+  update-desktop-database ~/.local/share/applications
+  gio mime inode/directory other.desktop >/dev/null
+  rusty --set-default
+  rusty --set-default
+  expect_undone other.desktop
+}
+
+# Made the default by 0.3.6 or older, which didn't note what was there before.
+turning_off_after_upgrade() {
+  rusty --set-default
+  rm -f ~/.config/rusty/previous-file-manager.json
+  expect_undone "$folders"
+}
+
+# A shell has to be running in the folder, and in the right terminal.
 opens_terminal() {
   background rusty ~/Zebra
   wait_for 10 zebra_window || { echo "Rusty didn't open"; return 1; }
   gdbus call --session -d io.github.zelder_bit.Rusty -o /io/github/zelder_bit/Rusty/window/1 \
     -m org.gtk.Actions.Activate open-terminal '[]' '{}' >/dev/null
-  if wait_for 5 pgrep -f "$terminal"; then echo "opened $terminal"; else echo "$terminal didn't open"; return 1; fi
+  wait_for 8 pgrep -f "$terminal" || { echo "$terminal didn't open"; return 1; }
+  wait_for 8 shell_in_zebra || { echo "opened $terminal, but not in the folder"; return 1; }
+  echo "opened $terminal in the folder"
+}
+
+shell_in_zebra() {
+  local pid
+  for pid in $(pgrep -x 'sh|bash|dash'); do
+    [ "$(readlink "/proc/$pid/cwd")" = "$(realpath ~/Zebra)" ] && return
+  done
+  return 1
 }
 
 # In a real Wayland session, the desktop has to find Rusty's menu entry from

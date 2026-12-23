@@ -4,7 +4,7 @@
 #   ./install.sh                  install for the current user (~/.local)
 #   ./install.sh --set-default    ...and make it the default file manager
 #   sudo PREFIX=/usr/local ./install.sh   system-wide install
-#   ./install.sh --uninstall      remove it again (restores Thunar as default)
+#   ./install.sh --uninstall      remove it again (folders go back to your previous file manager)
 #
 # Run from a git checkout or a source tarball, it builds Rusty with cargo.
 # Run from a release download (which has a prebuilt `rusty` next to it), it
@@ -44,7 +44,7 @@ refresh_icon_cache() {
 }
 
 if [ "$UNINSTALL" = 1 ]; then
-  # Hand folders back to Thunar first, while the binary still exists.
+  # Hand folders back to the previous file manager first, while the binary still exists.
   # Other apps' file dialogs too: they'd stop opening without the binary.
   # Both are settings of the user, so under sudo they're undone as that user.
   as_user() {
@@ -125,7 +125,7 @@ GTK 4.8 or newer (development files) is needed:
   Fedora:                            sudo dnf install gtk4-devel gcc pkg-config
   Arch / Manjaro / EndeavourOS:      sudo pacman -S gtk4 base-devel
   openSUSE:                          sudo zypper install gtk4-devel gcc pkg-config
-For Trash and network places, also install gvfs (XFCE usually has it already).
+For Trash and network places, also install gvfs (most desktops have it already).
 MSG
     exit 1
   fi
@@ -157,7 +157,9 @@ sed "s|@BIN@|$BIN|g" "$HERE/data/rusty-helper.desktop.in" > "$HELPERS/rusty.desk
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 
 echo "Installed $BIN"
-echo "Rusty now appears in Settings > Default Applications > Utilities > File Manager."
+case ":${XDG_CURRENT_DESKTOP:-}:" in
+  *:XFCE:*) echo "Rusty now appears in Settings > Default Applications > Utilities > File Manager." ;;
+esac
 
 if [ "$SET_DEFAULT" = 1 ]; then
   "$BIN" --set-default && echo "Rusty is now your default file manager."

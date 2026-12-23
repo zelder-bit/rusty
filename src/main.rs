@@ -6,6 +6,7 @@ mod archive;
 mod blocks;
 mod chats;
 mod dbus;
+mod desktop;
 mod dialog;
 mod fileops;
 mod integration;
@@ -134,7 +135,7 @@ fn add_options(app: &gtk::Application) {
         glib::Char::from(0),
         glib::OptionFlags::NONE,
         glib::OptionArg::None,
-        "Make Rusty the default file manager (xdg-mime and XFCE) and exit",
+        "Make Rusty the default file manager, and exit",
         None,
     );
     app.add_main_option(
@@ -142,7 +143,7 @@ fn add_options(app: &gtk::Application) {
         glib::Char::from(0),
         glib::OptionFlags::NONE,
         glib::OptionArg::None,
-        "Hand folders back to Thunar if Rusty is the default, and exit",
+        "Give folders back to your previous file manager, and exit",
         None,
     );
     app.add_main_option(
@@ -281,7 +282,7 @@ fn main() -> glib::ExitCode {
         new_window(app, None, window::Select::none())
     });
 
-    // `rusty PATH|URI ...` (this is what XFCE runs for "open folder").
+    // `rusty PATH|URI ...` (what desktops run for "open folder").
     app.connect_open(|app, files, _hint| {
         SKIP_ACTIVATE.set(false);
         for f in files {

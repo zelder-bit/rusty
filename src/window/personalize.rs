@@ -75,7 +75,7 @@ impl Win {
         bx.append(&row);
 
         let tb = gtk::CheckButton::builder()
-            .label("Use XFCE window title bar (new windows)")
+            .label("Use the system title bar (new windows)")
             .active(shared().settings.borrow().system_titlebar)
             .margin_top(6)
             .build();
@@ -143,8 +143,8 @@ impl Win {
         };
         for (b, a) in self.swatches.borrow().iter() {
             if *a == Accent::Theme {
-                let tip = if crate::style::theme_accent_follows_xfce(mode) {
-                    "Theme: use the XFCE theme's selection colour".to_string()
+                let tip = if crate::style::theme_accent_follows_system(mode) {
+                    "Theme: use the system theme's selection colour".to_string()
                 } else {
                     format!("Theme: use {} mode's own accent", mode.label())
                 };

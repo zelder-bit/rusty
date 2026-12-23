@@ -1,6 +1,9 @@
-//! GTK bookmarks (shared with Thunar) and default-file-manager wiring.
+//! GTK bookmarks (shared with other file managers) and default-file-manager wiring.
 
+use crate::desktop;
 use gtk::{gio, glib, prelude::*};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -68,7 +71,14 @@ fn helpers_rc() -> PathBuf {
     glib::user_config_dir().join("xfce4").join("helpers.rc")
 }
 
-fn set_helpers_rc(file_manager: &str) -> Result<(), String> {
+/// XFCE's preferred file manager, if one was picked.
+fn xfce_file_manager() -> Option<String> {
+    let rc = fs::read_to_string(helpers_rc()).ok()?;
+    rc.lines().find_map(|l| l.strip_prefix("FileManager=")).map(String::from)
+}
+
+/// Pick XFCE's preferred file manager; None goes back to XFCE's own choice.
+fn set_xfce_file_manager(helper: Option<&str>) -> Result<(), String> {
     let rc = helpers_rc();
     if let Some(dir) = rc.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("helpers.rc: {e}"))?;
@@ -79,17 +89,111 @@ fn set_helpers_rc(file_manager: &str) -> Result<(), String> {
         .filter(|l| !l.starts_with("FileManager="))
         .map(String::from)
         .collect();
-    lines.push(format!("FileManager={file_manager}"));
-    fs::write(&rc, lines.join("\n") + "\n").map_err(|e| format!("helpers.rc: {e}"))
+    lines.extend(helper.map(|h| format!("FileManager={h}")));
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    fs::write(&rc, text).map_err(|e| format!("helpers.rc: {e}"))
 }
 
 const FOLDER_TYPES: [&str; 2] = ["inode/directory", "x-directory/normal"];
 
-/// Register Rusty as the default folder handler (xdg-mime) and as the
-/// XFCE preferred File Manager (Settings > Default Applications).
+// ---- what to go back to
+
+/// The user's own default apps, one list per file type.
+fn mimeapps_file() -> PathBuf {
+    glib::user_config_dir().join("mimeapps.list")
+}
+
+const DEFAULTS: &str = "Default Applications";
+const ADDED: &str = "Added Associations";
+
+fn load_mimeapps(text: &str) -> Result<glib::KeyFile, String> {
+    let kf = glib::KeyFile::new();
+    let flags = glib::KeyFileFlags::KEEP_COMMENTS | glib::KeyFileFlags::KEEP_TRANSLATIONS;
+    kf.load_from_data(text, flags).map_err(|e| format!("mimeapps.list: {}", e.message()))?;
+    Ok(kf)
+}
+
+fn starts_with_rusty(apps: &str) -> bool {
+    apps.split(';').next() == Some(DESKTOP_ID)
+}
+
+/// The file managers picked before Rusty became the default, kept in Rusty's
+/// config folder until it is switched off. What isn't in here wasn't picked
+/// by the user, so the desktop decides.
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+#[serde(default)]
+struct Before {
+    /// File type -> the value in mimeapps.list.
+    folders: BTreeMap<String, String>,
+    /// XFCE's preferred file manager.
+    xfce: Option<String>,
+}
+
+fn before_file() -> PathBuf {
+    glib::user_config_dir().join("rusty").join("previous-file-manager.json")
+}
+
+impl Before {
+    fn load() -> Self {
+        fs::read_to_string(before_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// Note what is picked now, except where that's Rusty already: then what
+    /// was noted earlier still holds.
+    fn note(&mut self, mimeapps: &str, xfce: Option<String>) {
+        if let Ok(kf) = load_mimeapps(mimeapps) {
+            for mime in FOLDER_TYPES {
+                match kf.value(DEFAULTS, mime) {
+                    Ok(apps) if starts_with_rusty(&apps) => {}
+                    Ok(apps) => drop(self.folders.insert(mime.into(), apps.to_string())),
+                    Err(_) => drop(self.folders.remove(mime)),
+                }
+            }
+        }
+        if xfce.as_deref() != Some(HELPER_NAME) {
+            self.xfce = xfce;
+        }
+    }
+
+    fn save(&self) -> Result<(), String> {
+        write_if_changed(&before_file(), &serde_json::to_string_pretty(self).map_err(|e| e.to_string())?)
+    }
+
+    /// `mimeapps` with the earlier choices back in place of Rusty. A choice
+    /// made since is kept.
+    fn restore(&self, mimeapps: &str) -> Result<String, String> {
+        let kf = load_mimeapps(mimeapps)?;
+        for mime in FOLDER_TYPES {
+            if kf.value(DEFAULTS, mime).is_ok_and(|apps| starts_with_rusty(&apps)) {
+                match self.folders.get(mime) {
+                    Some(apps) => kf.set_value(DEFAULTS, mime, apps),
+                    None => drop(kf.remove_key(DEFAULTS, mime)),
+                }
+            }
+            // Setting a default also lists the app here.
+            if let Ok(apps) = kf.value(ADDED, mime) {
+                let rest: String = apps.split(';').filter(|a| !a.is_empty() && *a != DESKTOP_ID).map(|a| format!("{a};")).collect();
+                if rest.is_empty() {
+                    let _ = kf.remove_key(ADDED, mime);
+                } else {
+                    kf.set_value(ADDED, mime, &rest);
+                }
+            }
+        }
+        Ok(kf.to_data().to_string())
+    }
+}
+
+// ---- switching
+
+/// Register Rusty as the default folder handler (xdg-mime) and, on XFCE, as the
+/// preferred File Manager (Settings > Default Applications).
 /// Returns the problems hit, if any. Also used by `rusty --set-default`.
 pub fn make_default() -> Vec<String> {
     let mut problems = vec![];
+    let mut before = Before::load();
+    before.note(&fs::read_to_string(mimeapps_file()).unwrap_or_default(), xfce_file_manager());
+    problems.extend(before.save().err());
     match app_by_id(DESKTOP_ID) {
         None => problems.push(format!("{DESKTOP_ID} is not installed; run install.sh first")),
         Some(info) => {
@@ -100,8 +204,8 @@ pub fn make_default() -> Vec<String> {
             }
         }
     }
-    if let Err(e) = set_helpers_rc(HELPER_NAME) {
-        problems.push(e);
+    if desktop::is_xfce() {
+        problems.extend(set_xfce_file_manager(Some(HELPER_NAME)).err());
     }
     if let Err(e) = write_service_files() {
         problems.push(e);
@@ -116,10 +220,9 @@ pub fn make_default() -> Vec<String> {
     problems
 }
 
-/// Rusty is the XFCE preferred file manager or the `inode/directory` default.
+/// Rusty is the `inode/directory` default or, on XFCE, the preferred file manager.
 pub fn is_default() -> bool {
-    let rc = fs::read_to_string(helpers_rc()).unwrap_or_default();
-    rc.lines().any(|l| l == format!("FileManager={HELPER_NAME}"))
+    (desktop::is_xfce() && xfce_file_manager().as_deref() == Some(HELPER_NAME))
         || gio::AppInfo::default_for_type("inode/directory", false)
             .and_then(|a| a.id())
             .is_some_and(|id| id == DESKTOP_ID)
@@ -297,28 +400,34 @@ fn remove_service_files() {
     }
 }
 
-/// Hand folders back to Thunar if Rusty is currently the default
-/// (`rusty --unset-default`, used by `install.sh --uninstall`).
+/// Give folders back to the file manager picked before Rusty, or else to the
+/// desktop's own (`rusty --unset-default`, used by `install.sh --uninstall`).
+/// Changes nothing if another one has been picked since.
 pub fn unset_default() -> Vec<String> {
     let mut problems = vec![];
     remove_service_files();
-    let rc = fs::read_to_string(helpers_rc()).unwrap_or_default();
-    if rc.lines().any(|l| l == format!("FileManager={HELPER_NAME}")) {
-        if let Err(e) = set_helpers_rc("thunar") {
-            problems.push(e);
-        }
+    let before = Before::load();
+    if xfce_file_manager().as_deref() == Some(HELPER_NAME) {
+        problems.extend(set_xfce_file_manager(before.xfce.as_deref()).err());
     }
+    // Before anything asks GIO for a default app: it reads this file only once.
+    if let Ok(text) = fs::read_to_string(mimeapps_file()) {
+        problems.extend(before.restore(&text).and_then(|t| write_if_changed(&mimeapps_file(), &t)).err());
+    }
+    // With nothing picked, any app that opens folders can come out as the
+    // default, and until it's uninstalled that includes Rusty.
     let ours = gio::AppInfo::default_for_type("inode/directory", false)
         .and_then(|a| a.id())
         .is_some_and(|id| id == DESKTOP_ID);
-    if ours {
-        if let Some(thunar) = app_by_id("thunar.desktop").or_else(|| app_by_id("Thunar.desktop")) {
-            for mime in FOLDER_TYPES {
-                if let Err(e) = thunar.set_as_default_for_type(mime) {
-                    problems.push(format!("{mime}: {}", e.message()));
-                }
+    if let Some(manager) = desktop::file_manager().filter(|_| ours) {
+        for mime in FOLDER_TYPES {
+            if let Err(e) = manager.set_as_default_for_type(mime) {
+                problems.push(format!("{mime}: {}", e.message()));
             }
         }
+    }
+    if problems.is_empty() {
+        let _ = fs::remove_file(before_file());
     }
     problems
 }
@@ -358,9 +467,10 @@ fn dialog_service_files() -> Option<[(PathBuf, String); 2]> {
 
 /// portals.conf names in the order the portal tries them in each folder.
 fn portals_conf_names() -> Vec<String> {
-    let desktops = std::env::var("XDG_CURRENT_DESKTOP").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "XFCE".into());
-    let mut names: Vec<String> =
-        desktops.split(':').filter(|d| !d.is_empty()).map(|d| format!("{}-portals.conf", d.to_lowercase())).collect();
+    let mut names: Vec<String> = desktop::names().iter().map(|d| format!("{d}-portals.conf")).collect();
+    if names.is_empty() {
+        names.push("xfce-portals.conf".into());
+    }
     names.push("portals.conf".into());
     names
 }
@@ -542,26 +652,14 @@ pub fn set_file_dialogs(on: bool, serve_action: &str) -> Vec<String> {
     problems
 }
 
-pub fn open_terminal(dir: &std::path::Path) -> bool {
-    use std::process::Command;
-    let mut cmds: Vec<Vec<String>> = vec![];
-    let d = dir.to_string_lossy().to_string();
-    if glib::find_program_in_path("exo-open").is_some() {
-        cmds.push(vec!["exo-open".into(), "--working-directory".into(), d.clone(), "--launch".into(), "TerminalEmulator".into()]);
+/// The menu categories in an app's desktop entry.
+pub fn categories(id: &str) -> Vec<String> {
+    let kf = glib::KeyFile::new();
+    if kf.load_from_data_dirs(format!("applications/{id}"), glib::KeyFileFlags::NONE).is_err() {
+        return vec![];
     }
-    for t in ["xfce4-terminal", "x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
-        if glib::find_program_in_path(t).is_some() {
-            cmds.push(vec![t.into()]);
-        }
-    }
-    for c in cmds {
-        if let Ok(mut child) = Command::new(&c[0]).args(&c[1..]).current_dir(dir).spawn() {
-            // Reap the child so it doesn't linger as a zombie.
-            std::thread::spawn(move || child.wait());
-            return true;
-        }
-    }
-    false
+    let list = kf.string_list("Desktop Entry", "Categories").unwrap_or_default();
+    list.iter().map(|c| c.to_string()).collect()
 }
 
 /// Plain text editors that only open files: given a folder they show an error.
@@ -591,50 +689,11 @@ pub fn folder_editors() -> Vec<gio::AppInfo> {
             if !app.should_show() || id == DESKTOP_ID || FILE_ONLY_EDITORS.contains(&stem) {
                 return false;
             }
-            let kf = glib::KeyFile::new();
-            if kf.load_from_data_dirs(format!("applications/{id}"), glib::KeyFileFlags::NONE).is_err() {
-                return false;
-            }
-            let cats = kf.string_list("Desktop Entry", "Categories").unwrap_or_default();
-            cats.iter().any(|c| c == "TextEditor" || c == "IDE") && seen.insert(app.display_name().to_lowercase())
+            categories(&id).iter().any(|c| c == "TextEditor" || c == "IDE") && seen.insert(app.display_name().to_lowercase())
         })
         .collect();
     out.sort_by_key(|a| a.display_name().to_lowercase());
     out
-}
-
-/// Run `argv` in a new terminal window, starting in `dir`. When the program
-/// ends the terminal keeps a shell open there, so its output stays readable.
-pub fn run_in_terminal(dir: &std::path::Path, argv: &[String]) -> Result<(), String> {
-    use std::process::Command;
-    // sh -c '"$@"; exec "${SHELL:-sh}"' sh PROGRAM ARGS…  (no quoting needed)
-    let mut inner: Vec<String> = vec!["sh".into(), "-c".into(), r#""$@"; exec "${SHELL:-sh}""#.into(), "sh".into()];
-    inner.extend(argv.iter().cloned());
-    let d = dir.to_string_lossy().to_string();
-    let mut cmds: Vec<Vec<String>> = vec![];
-    let mut with = |prog: &str, before: &[&str]| {
-        if glib::find_program_in_path(prog).is_some() {
-            let mut c: Vec<String> = std::iter::once(prog).chain(before.iter().copied()).map(String::from).collect();
-            c.extend(inner.iter().cloned());
-            cmds.push(c);
-        }
-    };
-    let wd = format!("--working-directory={d}");
-    with("xfce4-terminal", &[&wd, "-x"]);
-    with("x-terminal-emulator", &["-e"]);
-    with("gnome-terminal", &[&wd, "--"]);
-    with("konsole", &["--workdir", &d, "-e"]);
-    with("kitty", &["--directory", &d]);
-    with("alacritty", &["--working-directory", &d, "-e"]);
-    with("foot", &[&wd]);
-    with("xterm", &["-e"]);
-    for c in cmds {
-        if let Ok(mut child) = Command::new(&c[0]).args(&c[1..]).current_dir(dir).spawn() {
-            std::thread::spawn(move || child.wait());
-            return Ok(());
-        }
-    }
-    Err("Couldn't find a terminal to open".into())
 }
 
 #[cfg(test)]
@@ -675,6 +734,40 @@ mod tests {
         assert_eq!(dialogs(&prefer_rusty(&none, false).unwrap()), None);
         assert_eq!(prefer_rusty(xfce, false).unwrap(), xfce);
         assert!(prefer_rusty("not a conf", true).is_err(), "never overwrite what we can't read");
+    }
+
+    #[test]
+    fn earlier_file_managers_come_back() {
+        let set = |text: &str| {
+            // What GIO writes when Rusty becomes the default.
+            let kf = load_mimeapps(text).unwrap();
+            for mime in FOLDER_TYPES {
+                kf.set_value(DEFAULTS, mime, "rusty.desktop");
+                let added = kf.value(ADDED, mime).map(|a| a.to_string()).unwrap_or_default();
+                kf.set_value(ADDED, mime, &format!("rusty.desktop;{added}"));
+            }
+            kf.to_data().to_string()
+        };
+        let value = |text: &str, group: &str| load_mimeapps(text).unwrap().value(group, "inode/directory").ok().map(|v| v.to_string());
+
+        let own = "[Default Applications]\ntext/plain=xed.desktop\ninode/directory=nemo.desktop;thunar.desktop;\n\n[Added Associations]\ninode/directory=code.desktop;\n";
+        let mut before = Before::default();
+        before.note(own, Some("thunar".into()));
+        let on = set(own);
+        before.note(&on, Some("rusty".into())); // switched on twice
+        assert_eq!(before.xfce.as_deref(), Some("thunar"));
+        let off = before.restore(&on).unwrap();
+        assert_eq!(value(&off, DEFAULTS).as_deref(), Some("nemo.desktop;thunar.desktop;"));
+        assert_eq!(value(&off, ADDED).as_deref(), Some("code.desktop;"));
+        assert!(off.contains("text/plain=xed.desktop") && !off.contains("rusty"));
+
+        // Nothing picked before, or by a Rusty that didn't note it: no choice left.
+        let off = Before::default().restore(&set("")).unwrap();
+        assert_eq!((value(&off, DEFAULTS), value(&off, ADDED)), (None, None));
+        // Another one picked since stays.
+        let since = set(own).replace("inode/directory=rusty.desktop\n", "inode/directory=org.kde.dolphin.desktop\n");
+        assert_eq!(value(&before.restore(&since).unwrap(), DEFAULTS).as_deref(), Some("org.kde.dolphin.desktop"));
+        assert!(before.restore("not a list").is_err(), "never overwrite what we can't read");
     }
 
     #[test]

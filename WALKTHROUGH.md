@@ -90,9 +90,10 @@ rusty/
 │   ├── settings.rs         Mode, Accent, View, SortKey and the settings file
 │   ├── fileops.rs          FileItem, folder listing, copy/move/trash/delete/restore, sorting keys
 │   ├── archive.rs          compress to .zip / .tar.gz, extract .zip / .tar / .tar.gz
-│   ├── integration.rs      GTK bookmarks, default file manager, opening a terminal
+│   ├── integration.rs      GTK bookmarks, default file manager, editors
 │   ├── dbus.rs             org.freedesktop.FileManager1 ("Show in folder" from other apps)
 │   ├── portal.rs           other apps' open and save dialogs (xdg-desktop-portal)
+│   ├── desktop.rs          which desktop this is, its file manager and its terminals
 │   ├── dialog.rs           the flat dialogs: small prompt / confirm ones and a larger scrollable one
 │   ├── style.rs            builds the CSS for the current mode and accent colour
 │   ├── aero.rs             Aero mode's background picture
@@ -137,7 +138,7 @@ rusty/
 │       └── ai_settings.rs  the AI Settings dialog
 ├── data/
 │   ├── style.css           the flat tile look, with @@tokens@@ for colours
-│   ├── fixed.css           a base layer for Rusty's own palettes (every mode but XFCE theme)
+│   ├── fixed.css           a base layer for Rusty's own palettes (every mode but System theme)
 │   ├── aero.css            extra rules for Aero mode
 │   ├── aero/background.jpg Aero mode's background painting
 │   ├── blocks.css          extra rules for Blocks mode
@@ -158,6 +159,7 @@ mod archive;
 mod blocks;
 mod chats;
 mod dbus;
+mod desktop;
 mod dialog;
 mod fileops;
 mod integration;
@@ -371,7 +373,7 @@ GTK uses it to make Rusty a **single-instance** app. The first `rusty` you start
 | Option | What it does |
 | --- | --- |
 | `--version` | prints the version and exits |
-| `--set-default`, `--unset-default` | makes Rusty the default file manager, or hands folders back to Thunar ([§9](#becoming-the-default-file-manager)), and exits |
+| `--set-default`, `--unset-default` | makes Rusty the default file manager, or hands folders back to the previous file manager ([§9](#becoming-the-default-file-manager)), and exits |
 | `--set-file-dialogs`, `--unset-file-dialogs` | makes other apps' open and save dialogs come from Rusty, or stops that ([§18](#open-and-save-dialogs-for-other-apps)), and exits |
 | `--update` | installs the latest release if it's newer, and exits ([§17](#17-updatesrs-and-netrs-keeping-rusty-up-to-date)) |
 | `--daemon` | keeps Rusty running in the background with no window, ready to open folders; started at login ([§18](#18-dbusrs-show-in-folder-from-other-apps)) |
@@ -619,7 +621,7 @@ Using an enum instead of a string means a typo such as `Mode::Areo` is a compile
 ```rust
     pub fn label(self) -> &'static str {
         match self {
-            Mode::System => "XFCE theme",
+            Mode::System => "System theme",
             Mode::Light => "Light",
             Mode::Dark => "Dark",
             Mode::Aero => "Aero",
@@ -666,7 +668,7 @@ pub enum Accent {
 }
 ```
 
-`Accent::Theme` means "use the XFCE theme's selection colour"; `Accent::Hex("#c62845")` is a fixed colour. `#[serde(from = "String", into = "String")]` tells serde to store it as a plain string and to convert through these functions:
+`Accent::Theme` means "use the theme's selection colour"; `Accent::Hex("#c62845")` is a fixed colour. `#[serde(from = "String", into = "String")]` tells serde to store it as a plain string and to convert through these functions:
 
 ```rust
 impl From<String> for Accent {
@@ -1146,7 +1148,7 @@ Rusty reads and writes the same file, so folders you pin in Rusty also appear in
 
 ### Becoming the default file manager
 
-There are two separate "defaults" on an XFCE desktop, and Rusty sets both:
+Every desktop has the first of these "defaults", and XFCE has a second. Rusty sets both:
 
 1. **xdg-mime**: which app opens the content type `inode/directory` (a folder). Other apps, `xdg-open ~/Music`, and most "Open folder" links use this.
 2. **XFCE's preferred applications**: *Settings › Default Applications › Utilities › File Manager*. The panel, the Whisker menu, `exo-open --launch FileManager` and XFCE's own dialogs use this. It's stored as a line `FileManager=…` in `~/.config/xfce4/helpers.rc`, naming a "helper" file.
@@ -1154,6 +1156,9 @@ There are two separate "defaults" on an XFCE desktop, and Rusty sets both:
 ```rust
 pub fn make_default() -> Vec<String> {
     let mut problems = vec![];
+    let mut before = Before::load();
+    before.note(&fs::read_to_string(mimeapps_file()).unwrap_or_default(), xfce_file_manager());
+    problems.extend(before.save().err());
     match app_by_id(DESKTOP_ID) {
         None => problems.push(format!("{DESKTOP_ID} is not installed; run install.sh first")),
         Some(info) => {
@@ -1164,30 +1169,39 @@ pub fn make_default() -> Vec<String> {
             }
         }
     }
-    if let Err(e) = set_helpers_rc(HELPER_NAME) {
-        problems.push(e);
+    if desktop::is_xfce() {
+        problems.extend(set_xfce_file_manager(Some(HELPER_NAME)).err());
     }
+    // … then "Show in folder", below
     problems
 }
 ```
 
-`app_by_id("rusty.desktop")` finds Rusty's installed menu entry, and `set_as_default_for_type` writes the xdg-mime association (into `~/.config/mimeapps.list`). `set_helpers_rc` rewrites `helpers.rc`, keeping every other line and replacing just the `FileManager=` one.
+`app_by_id("rusty.desktop")` finds Rusty's installed menu entry, and `set_as_default_for_type` writes the xdg-mime association (into `~/.config/mimeapps.list`). `set_xfce_file_manager` rewrites `helpers.rc`, keeping every other line and replacing just the `FileManager=` one. Other desktops don't have that file, so it's left alone there.
 
 `make_default` is called from three places: the **Make Rusty my default file manager** button, `rusty --set-default`, and therefore `./install.sh --set-default`. There is exactly one copy of this logic.
 
 `make_default` also sets up "Show in folder" for other apps: a D-Bus service file and a login item that starts `rusty --daemon` (see [§18](#18-dbusrs-show-in-folder-from-other-apps)).
 
-`unset_default` is its mirror, used by `./install.sh --uninstall`. It only changes things **if Rusty is currently the default**, and then hands folders back to Thunar. If you've since picked a different file manager, uninstalling Rusty leaves your choice alone.
+`unset_default` is its mirror, used by `./install.sh --uninstall`. It only changes things **if Rusty is currently the default**. If you've since picked a different file manager, uninstalling Rusty leaves your choice alone.
+
+To put things back, Rusty has to know what was there. `Before` holds the file managers *you* had picked, and `make_default` saves it to `~/.config/rusty/previous-file-manager.json`. If you hadn't picked one, or Rusty was made the default by 0.3.6 or older, there's nothing to put back. Then `unset_default` takes Rusty's lines out, and the desktop's own choice applies again: Nautilus on GNOME, Dolphin on KDE, and so on. Should that still come out as Rusty (it can open folders too, until it's uninstalled), `desktop::file_manager()` names the desktop's own.
 
 ### Opening a terminal
 
+`desktop.rs` knows which desktop is running, from the `XDG_CURRENT_DESKTOP` variable. **Open Terminal Here** uses the first of these that's installed:
+
+1. your choice in the desktop's settings: XFCE's through `exo-open --launch TerminalEmulator`; Cinnamon's, MATE's and KDE's are read directly;
+2. `xdg-terminal-exec`, the freedesktop.org way to start your chosen terminal, which GNOME uses;
+3. the terminal the desktop comes with;
+4. any other terminal in the `TERMINALS` table.
+
 ```rust
-    if glib::find_program_in_path("exo-open").is_some() {
-        cmds.push(vec!["exo-open".into(), "--working-directory".into(), d.clone(), "--launch".into(), "TerminalEmulator".into()]);
-    }
+    terminal("konsole", &["--workdir", "{}"], &["-e"]),
+    terminal("xfce4-terminal", &["--working-directory={}"], &["-x"]),
 ```
 
-**Open Terminal Here** first asks XFCE (`exo-open --launch TerminalEmulator`) to start *your* preferred terminal, then falls back to `xfce4-terminal`, `x-terminal-emulator`, `gnome-terminal`, `konsole` and `xterm`, whichever exists.
+Each row has the program, its options for starting in a folder (`{}`), and what goes before a program to run in it. A new terminal needs one new row.
 
 ```rust
             // Reap the child so it doesn't linger as a zombie.
@@ -1289,7 +1303,7 @@ struct State {
 
 ```rust
         if shared().settings.borrow().system_titlebar {
-            // Let xfwm4 draw the frame so it matches the XFCE window theme;
+            // Let the window manager draw the frame so it matches the others;
             // the bar becomes a plain toolbar inside the window.
             hb.set_show_title_buttons(false);
             root.append(&hb);
@@ -1298,7 +1312,7 @@ struct State {
         }
 ```
 
-By default the window keeps XFCE's own title bar (drawn by the window manager, xfwm4, in your window theme), and the header bar becomes a toolbar inside the window. With **Use XFCE window title bar** switched off in Personalize, the header bar *is* the title bar, GNOME-style.
+By default the window keeps XFCE's own title bar (drawn by the window manager, xfwm4, in your window theme), and the header bar becomes a toolbar inside the window. With **Use the system title bar** switched off in Personalize, the header bar *is* the title bar, GNOME-style.
 
 ### The header bar
 
@@ -2080,9 +2094,9 @@ The AI results and the AI Settings use `ScrollDialog`, a larger scrollable dialo
 
 The button with four little squares opens the Personalize popover:
 
-* **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In XFCE theme, Light and Dark mode, Theme means your XFCE theme's selection colour; Aero, Blocks and Retro bring their own (Aero's sky blue, Blocks' moss green, Retro's navy). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
-* **Mode**: XFCE theme, Light, Dark, Aero, Blocks, Retro.
-* **Use XFCE window title bar** (applies to new windows).
+* **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In System theme, Light and Dark mode, Theme means your theme's selection colour; Aero, Blocks and Retro bring their own (Aero's sky blue, Blocks' moss green, Retro's navy). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
+* **Mode**: System theme, Light, Dark, Aero, Blocks, Retro.
+* **Use the system title bar** (applies to new windows).
 * **Make Rusty my default file manager**, which calls `integration::make_default` and shows the result in the banner.
 
 ```rust
@@ -2134,16 +2148,16 @@ Each mode supplies a **palette**:
 
 ```rust
             // Standard named colours every GTK theme defines, so this follows
-            // whatever theme XFCE has selected (via XSettings).
+            // whatever GTK theme the desktop has selected.
             Mode::System => Palette {
                 bg: "@theme_bg_color",
                 fg: "@theme_fg_color",
                 fg_dim: "alpha(@theme_fg_color, 0.6)",
 ```
 
-In **XFCE theme** mode, the "colours" are references to the colours every GTK theme defines (`@theme_bg_color`, `@theme_selected_bg_color` …). So Rusty takes on your XFCE theme's background, text and selection colours, whether that's Greybird, Adwaita-dark or a Halloween theme, and follows along when you switch themes in *Settings › Appearance*. Light, Dark, Aero, Blocks and Retro use fixed colours.
+In **System theme** mode, the "colours" are references to the colours every GTK theme defines (`@theme_bg_color`, `@theme_selected_bg_color` …). So Rusty takes on your theme's background, text and selection colours, whether that's Greybird, Adwaita-dark or a Halloween theme, and follows along when you switch themes in *Settings › Appearance*. Light, Dark, Aero, Blocks and Retro use fixed colours.
 
-Each palette also has a `theme_accent`, the colour the **Theme** accent stands for in that mode: your XFCE theme's selection colour in XFCE theme, Light and Dark, and the mode's own colour in the other three. It is also put into the CSS as `@@theme_accent@@`, which is how the Theme swatch in Personalize shows exactly the colour choosing it would apply.
+Each palette also has a `theme_accent`, the colour the **Theme** accent stands for in that mode: your theme's selection colour in System theme, Light and Dark, and the mode's own colour in the other three. It is also put into the CSS as `@@theme_accent@@`, which is how the Theme swatch in Personalize shows exactly the colour choosing it would apply.
 
 ```rust
 pub fn build_css(accent: &Accent, mode: Mode) -> String {
@@ -2153,7 +2167,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Accent::Hex(h) => h.as_str(), // validated when the settings were read
     };
     let css = match mode {
-        // The XFCE theme mode is meant to look like the theme: no base layer.
+        // The System theme mode is meant to look like the theme: no base layer.
         Mode::System => TEMPLATE.to_string(),
         Mode::Aero => format!("{TEMPLATE}\n{FIXED}\n{AERO}"),
         Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),
@@ -2164,9 +2178,9 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@bg@@", p.bg)
 ```
 
-Every mode except XFCE theme adds more stylesheets *after* the main one. In CSS, a later rule wins over an earlier one with the same selector, so these files only need to describe what's different.
+Every mode except System theme adds more stylesheets *after* the main one. In CSS, a later rule wins over an earlier one with the same selector, so these files only need to describe what's different.
 
-`data/fixed.css` is a **base layer** for Rusty's own palettes. Many dark GTK themes paint backgrounds on boxes, lists and panes that Rusty never styles one by one, which in Light mode meant dark panes and unreadable text. `fixed.css` resets those with plain element selectors (`box, viewport, stack … { background-color: transparent; }`). Those are less specific than any rule in `style.css`, so Rusty's own rules still win. XFCE theme mode leaves it out, because there you *want* the theme's look. Then every `@@token@@` is replaced with the palette's value. A test (`no_tokens_left`) builds the CSS for every mode and both kinds of accent, and fails if any `@@` is left over.
+`data/fixed.css` is a **base layer** for Rusty's own palettes. Many dark GTK themes paint backgrounds on boxes, lists and panes that Rusty never styles one by one, which in Light mode meant dark panes and unreadable text. `fixed.css` resets those with plain element selectors (`box, viewport, stack … { background-color: transparent; }`). Those are less specific than any rule in `style.css`, so Rusty's own rules still win. System theme mode leaves it out, because there you *want* the theme's look. Then every `@@token@@` is replaced with the palette's value. A test (`no_tokens_left`) builds the CSS for every mode and both kinds of accent, and fails if any `@@` is left over.
 
 The accent also becomes a named colour that the CSS can use and modify:
 
@@ -2193,7 +2207,7 @@ const PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_USER + 1;
 
 GTK ranks the theme lowest, then app stylesheets (`APPLICATION`), then your own `~/.config/gtk-4.0/gtk.css` (`USER`). Rusty sits one step above `USER`, so a theme's leftover `gtk.css` can't repaint its fixed palettes.
 
-`apply` also tells GTK whether to use the dark variant of your theme (for scroll bars, text boxes and other widgets Rusty doesn't style itself). It remembers what your theme wanted before Rusty first changed anything, so switching back to **XFCE theme** mode restores your own preference instead of leaving dark mode stuck on.
+`apply` also tells GTK whether to use the dark variant of your theme (for scroll bars, text boxes and other widgets Rusty doesn't style itself). It remembers what your theme wanted before Rusty first changed anything, so switching back to **System theme** mode restores your own preference instead of leaving dark mode stuck on.
 
 `#[allow(deprecated)]`: `load_from_data` has a newer replacement in GTK 4.12, but Rusty supports GTK 4.8, so it keeps using the older function and silences the warning about it.
 
@@ -2614,12 +2628,12 @@ OpenCode keeps its sessions in an SQLite database in `~/.local/share/opencode/`.
 
 `refresh_chats` reads the logs on a worker thread, with the same generation counter as folder loading ([§10](#loading-a-folder-and-the-generation-counter)): `chats_gen` makes sure a slow, older refresh can't overwrite a newer one.
 
-**Resume** asks the agent's `resume_command` (`claude --resume <id>` or `opencode --session <id>`) and runs it with `integration::run_in_terminal`:
+**Resume** asks the agent's `resume_command` (`claude --resume <id>` or `opencode --session <id>`) and runs it with `desktop::run_in_terminal`:
 
 ```rust
     // sh -c '"$@"; exec "${SHELL:-sh}"' sh PROGRAM ARGS…  (no quoting needed)
-    let mut inner: Vec<String> = vec!["sh".into(), "-c".into(), r#""$@"; exec "${SHELL:-sh}""#.into(), "sh".into()];
-    inner.extend(argv.iter().cloned());
+    let mut program: Vec<String> = vec!["sh".into(), "-c".into(), r#""$@"; exec "${SHELL:-sh}""#.into(), "sh".into()];
+    program.extend(argv.iter().cloned());
 ```
 
 The terminal runs a one-line shell script: `"$@"` runs the program with its arguments, passed as separate words so names with spaces or quotes need no escaping, and then `exec "${SHELL:-sh}"` replaces the script with your normal shell. So when the agent exits, the terminal stays open in that folder instead of vanishing.
@@ -2996,6 +3010,8 @@ mod tests {
 | `natural_order` | `fileops.rs` | `File1`, `file2`, `file10` in that order |
 | `zip_roundtrip`, `tar_gz_roundtrip` | `archive.rs` | compress a folder tree and a file, extract it, compare every file's contents |
 | `names` | `archive.rs` | archive names for one or several items; what counts as extractable |
+| `earlier_file_managers_come_back` | `integration.rs` | switching the default on and off keeps everything else in `mimeapps.list` |
+| `terminals_in_order`, `own_terminals_are_known` | `desktop.rs` | which terminal is tried first, and with which options |
 | `reads_old_and_partial_files` | `settings.rs` | old and partial settings files load; bad accents are rejected |
 | `roundtrip` | `settings.rs` | settings survive saving and loading |
 | `no_tokens_left` | `style.rs` | every mode's CSS has all its `@@tokens@@` filled in |
@@ -3043,8 +3059,10 @@ The unit tests can't tell whether **Show in folder** opens Rusty or Dolphin on K
 | `show_in_folder` | "Show in folder" starts Rusty when nothing is running |
 | `show_in_folder_manager_first` | the same, when the desktop's file manager was running already |
 | `show_in_folder_rusty_first` | the same, when it starts after Rusty |
-| `turning_off` | `--unset-default` puts everything back and leaves nothing behind |
-| `opens_terminal` | **Open Terminal Here** opens the desktop's terminal |
+| `turning_off` | `--unset-default` gives folders back to the desktop's file manager and leaves nothing behind |
+| `turning_off_after_choice` | the same, back to a file manager you had picked yourself |
+| `turning_off_after_upgrade` | the same, when an older Rusty didn't note what was there |
+| `opens_terminal` | **Open Terminal Here** opens the desktop's terminal, in that folder |
 | `wayland_menu_entry` | GNOME and KDE only, in a real Wayland session: the desktop finds Rusty's menu entry, and so its icon, from its window |
 
 Some of these don't work yet. `known_failures` in `check.sh` lists them, and they don't fail the run. A listed check that starts passing does, so whoever fixes it also takes it off the list.
@@ -3077,7 +3095,7 @@ When building, in order, it:
 4. refreshes the icon cache (below);
 5. with `--set-default`, runs `rusty --set-default`.
 
-Use `sudo PREFIX=/usr/local ./install.sh` for a system-wide install, and `./install.sh --uninstall` to remove it (folders go back to Thunar if Rusty was the default; your settings stay in `~/.config/rusty`).
+Use `sudo PREFIX=/usr/local ./install.sh` for a system-wide install, and `./install.sh --uninstall` to remove it (folders go back to your previous file manager if Rusty was the default; your settings stay in `~/.config/rusty`).
 
 **The two `.desktop` files.** `rusty.desktop` is an ordinary menu entry: it puts Rusty in the Whisker menu, says it can open folders (`MimeType=inode/directory;`), and gives the icon (`Icon=rusty`). `rusty-helper.desktop` is special to XFCE:
 
