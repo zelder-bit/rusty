@@ -19,7 +19,7 @@ failed=()
 for desktop in "$@"; do
   image="rusty-desktop-$desktop"
   # shellcheck disable=SC2086  # DOCKER_BUILD_ARGS is a list of options
-  docker build -q ${DOCKER_BUILD_ARGS:-} --build-arg DESKTOP="$desktop" -t "$image" tests/desktops >/dev/null
-  docker run --rm --init -v "$RUSTY:/rusty:ro" -v "$PWD:/src:ro" "$image" /src/tests/desktops/check.sh || failed+=("$desktop")
+  { docker build -q ${DOCKER_BUILD_ARGS:-} --build-arg DESKTOP="$desktop" -t "$image" tests/desktops >/dev/null &&
+    docker run --rm --init -v "$RUSTY:/rusty:ro" -v "$PWD:/src:ro" "$image" /src/tests/desktops/check.sh; } || failed+=("$desktop")
 done
 [ ${#failed[@]} = 0 ] || { echo "Not as expected on: ${failed[*]}" >&2; exit 1; }

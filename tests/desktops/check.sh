@@ -9,40 +9,39 @@ set -uo pipefail
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 SELF="$SRC/tests/desktops/check.sh"
 
+checks=(becomes_default show_in_folder show_in_folder_manager_first show_in_folder_rusty_first turning_off opens_terminal)
+
+# All that differs per desktop. turning_off leaves a mention of Rusty in
+# mimeapps.list on every one of them.
 case "$DESKTOP" in
   xfce)
     export XDG_CURRENT_DESKTOP=XFCE
-    manager=(thunar --daemon); terminal=xfce4-terminal ;;
+    manager=(thunar --daemon); terminal=xfce4-terminal
+    known_failures=(turning_off) ;;
   gnome)
     export XDG_CURRENT_DESKTOP=ubuntu:GNOME
-    manager=(nautilus --gapplication-service); terminal=ptyxis ;;
+    manager=(nautilus --gapplication-service); terminal=ptyxis
+    checks+=(wayland_menu_entry)
+    known_failures=(show_in_folder_manager_first turning_off opens_terminal wayland_menu_entry) ;;
   kde)
     export XDG_CURRENT_DESKTOP=KDE
-    manager=(dolphin --daemon); terminal=konsole ;;
+    manager=(dolphin --daemon); terminal=konsole
+    checks+=(wayland_menu_entry)
+    known_failures=(show_in_folder_manager_first turning_off wayland_menu_entry) ;;
   cinnamon)
     export XDG_CURRENT_DESKTOP=X-Cinnamon
-    manager=(nemo --no-default-window); terminal=gnome-terminal ;;
+    manager=(nemo --no-default-window); terminal=gnome-terminal
+    known_failures=(show_in_folder_manager_first turning_off) ;;
   mate) # Caja draws the desktop, so it runs from login to logout.
     export XDG_CURRENT_DESKTOP=MATE
-    manager=(caja --no-default-window --force-desktop); terminal=mate-terminal ;;
+    manager=(caja --no-default-window --force-desktop); terminal=mate-terminal
+    known_failures=(show_in_folder_manager_first turning_off opens_terminal) ;;
   lxqt) # So does PCManFM-Qt.
     export XDG_CURRENT_DESKTOP=LXQt
-    manager=(pcmanfm-qt --desktop); terminal=qterminal ;;
+    manager=(pcmanfm-qt --desktop); terminal=qterminal
+    known_failures=(show_in_folder_manager_first turning_off opens_terminal) ;;
   *) echo "DESKTOP isn't set to a known desktop" >&2; exit 2 ;;
 esac
-
-checks=(becomes_default show_in_folder show_in_folder_manager_first show_in_folder_rusty_first turning_off opens_terminal)
-case "$DESKTOP" in gnome | kde) checks+=(wayland_menu_entry) ;; esac
-
-known_failures() {
-  case "$DESKTOP" in
-    xfce) echo turning_off ;; # leaves a mention of Rusty in mimeapps.list
-    gnome) echo show_in_folder_manager_first turning_off opens_terminal wayland_menu_entry ;;
-    kde) echo show_in_folder_manager_first turning_off wayland_menu_entry ;;
-    cinnamon) echo show_in_folder_manager_first turning_off ;;
-    mate | lxqt) echo show_in_folder_manager_first turning_off opens_terminal ;;
-  esac
-}
 
 # ---------- helpers for the checks
 
@@ -200,7 +199,7 @@ for check in "${checks[@]}"; do
     timeout 60 xvfb-run -a dbus-run-session -- "$SELF" --one "$check" 2>"$home/err")"
   code=$?
   known=no
-  [[ " $(known_failures) " = *" $check "* ]] && known=yes
+  [[ " ${known_failures[*]} " = *" $check "* ]] && known=yes
   case "$code/$known" in
     0/no) word="ok        " ;;
     0/yes) word="NOW PASSES"; status=1; out="$out (take it off known_failures)" ;;
