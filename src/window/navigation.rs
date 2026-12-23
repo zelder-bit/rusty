@@ -98,7 +98,9 @@ impl Win {
         let cur = self.cur();
         let label = Self::folder_label(&cur);
         self.heading.set_text(&label);
-        self.window.set_title(Some(&format!("{label} – Rusty")));
+        if self.pick.is_none() {
+            self.window.set_title(Some(&format!("{label} – Rusty")));
+        }
         clear_box(&self.crumbs);
         let home = gio::File::for_path(glib::home_dir());
         let mut chain = vec![];

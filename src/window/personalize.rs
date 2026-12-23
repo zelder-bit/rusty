@@ -86,6 +86,33 @@ impl Win {
         });
         bx.append(&tb);
 
+        let dialogs = gtk::CheckButton::builder()
+            .label("Use Rusty for other apps' file dialogs")
+            .tooltip_text("Choosing a file or a place to save in another app opens Rusty. Apps that draw their own dialogs keep them.")
+            .active(integration::has_file_dialogs())
+            .build();
+        dialogs.connect_toggled(glib::clone!(#[strong] weak, move |c| {
+            let on = c.is_active();
+            // Also reached when the box is set to match the switch, below.
+            if on == integration::has_file_dialogs() {
+                return;
+            }
+            c.set_sensitive(false);
+            glib::spawn_future_local(glib::clone!(#[strong] weak, #[strong] c, async move {
+                let work = move || integration::set_file_dialogs(on, crate::SERVE_DIALOGS_ACTION);
+                let problems = gio::spawn_blocking(work).await.unwrap_or_else(|_| vec!["something went wrong".into()]);
+                c.set_sensitive(true);
+                c.set_active(integration::has_file_dialogs());
+                let Some(s) = weak.upgrade() else { return };
+                match problems.first() {
+                    Some(p) => s.show_banner(&format!("File dialogs: {p}"), true),
+                    None if on => s.show_banner("Other apps now use Rusty's file dialogs", false),
+                    None => s.show_banner("Other apps have their usual file dialogs back", false),
+                }
+            }));
+        }));
+        bx.append(&dialogs);
+
         let def = gtk::Button::builder().label("Make Rusty my default file manager").margin_top(10).build();
         def.connect_clicked(glib::clone!(#[strong] weak, move |_| {
             let Some(s) = weak.upgrade() else { return };
@@ -100,6 +127,7 @@ impl Win {
         bx.append(&def);
         pop.set_child(Some(&bx));
         pop.connect_show(glib::clone!(#[strong] weak, move |_| {
+            dialogs.set_active(integration::has_file_dialogs());
             if let Some(s) = weak.upgrade() {
                 s.mark_swatches();
             }

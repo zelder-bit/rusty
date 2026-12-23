@@ -1,5 +1,6 @@
 //! Window actions (`win.*`), the file actions behind them, and the file-view shortcuts.
 
+use super::picker::{Request, What};
 use super::{Select, Win, file_name, plural};
 use crate::archive::{self, Format};
 use crate::dialog::{self, DialogSpec};
@@ -399,27 +400,22 @@ impl Win {
 
     /// Ask for a folder, then extract the selected archives into it.
     fn act_extract_to(self: &Rc<Self>) {
-        let chooser = gtk::FileChooserNative::new(
-            Some("Extract To"),
-            Some(&self.window),
-            gtk::FileChooserAction::SelectFolder,
-            Some("Extract"),
-            Some("Cancel"),
-        );
-        chooser.set_modal(true);
-        let _ = chooser.set_current_folder(Some(&self.cur()));
-        // A native dialog is freed with its last reference, so hold one until it answers.
-        let keep = Rc::new(std::cell::RefCell::new(Some(chooser.clone())));
+        let req = Request {
+            what: What::Folder,
+            title: "Extract To".into(),
+            accept: "Extract".into(),
+            folder: Some(self.cur()),
+            ..Default::default()
+        };
         let w = self.weak();
-        chooser.connect_response(move |c, resp| {
-            let folder = (resp == gtk::ResponseType::Accept).then(|| c.file()).flatten();
-            c.destroy();
-            keep.borrow_mut().take();
-            if let (Some(s), Some(folder)) = (w.upgrade(), folder) {
-                s.act_extract(Some(folder));
+        let picker = Win::open_picker(&self.app, req, move |picked| {
+            if let (Some(s), Some(p)) = (w.upgrade(), picked) {
+                s.act_extract(Some(gio::File::for_uri(&p.uris[0])));
             }
         });
-        chooser.show();
+        picker.window.set_transient_for(Some(&self.window));
+        picker.window.set_modal(true);
+        picker.window.present();
     }
 
     fn act_bookmark(&self, folder: &gio::File) {

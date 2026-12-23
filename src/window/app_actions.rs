@@ -77,6 +77,12 @@ pub fn register_app_actions(app: &gtk::Application) {
     let quit = gio::SimpleAction::new("quit", None);
     let a = app.clone();
     quit.connect_activate(move |_, _| {
+        // Ctrl+Q in another app's file dialog only closes the dialog.
+        let active = a.active_window();
+        if let Some(p) = all_windows().iter().find(|w| w.pick.is_some() && Some(w.window.upcast_ref()) == active.as_ref()) {
+            p.window.close();
+            return;
+        }
         for w in a.windows() {
             w.close();
         }

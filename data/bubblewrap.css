@@ -35,7 +35,7 @@ window.rusty headerbar {
 
 /* Header buttons: little squares of bubble wrap stuck on the lid */
 window.rusty headerbar button,
-window.rusty-dialog button,
+window.rusty-dialog button, window.rusty .picker-bar button,
 window.rusty .settings-box togglebutton {
   background-color: rgba(235,242,248,0.55);
   background-image: url("file://@@wrap@@/bubbles.png");
@@ -48,7 +48,7 @@ window.rusty .settings-box togglebutton {
   transition: all 120ms ease-out;
 }
 window.rusty headerbar button:hover,
-window.rusty-dialog button:hover,
+window.rusty-dialog button:hover, window.rusty .picker-bar button:hover,
 window.rusty .settings-box togglebutton:hover {
   background-color: rgba(250,252,255,0.80);
   box-shadow: inset 0 1px rgba(255,255,255,0.9), 0 2px 5px rgba(50,25,5,0.35);
@@ -58,7 +58,7 @@ window.rusty .settings-box togglebutton:hover {
 window.rusty headerbar button:checked,
 window.rusty .settings-box togglebutton:checked,
 window.rusty headerbar button:active,
-window.rusty-dialog button:active {
+window.rusty-dialog button:active, window.rusty .picker-bar button:active {
   background-color: @rusty_accent;
   background-image: none;
   color: white;
@@ -120,7 +120,7 @@ window.rusty .swatch.chosen { box-shadow: 0 0 0 2px white, 0 0 0 4px @ink; }
 window.rusty headerbar button:checked,
 window.rusty .settings-box togglebutton:checked,
 window.rusty headerbar button:active,
-window.rusty-dialog button:active,
+window.rusty-dialog button:active, window.rusty .picker-bar button:active,
 .pane button.active,
 columnview.details > listview > row:selected,
 popover modelbutton:hover,
@@ -192,7 +192,7 @@ button.chat-resume {
 .crumbs button:hover { color: @stamp_red; }
 .crumbs button.current { color: @ink; }
 .crumbs .sep { color: #7b5a37; }
-.crumbs entry, .searchbar entry, window.rusty-dialog entry {
+.crumbs entry, .searchbar entry, window.rusty-dialog entry, window.rusty .picker-bar entry {
   background-color: @@surface@@;
   color: @ink;
   border: 1px solid rgba(60,40,20,0.45);
@@ -383,12 +383,12 @@ popover.menu modelbutton:selected {
 }
 window.rusty-dialog { border-top: 10px solid #a8acae; }
 window.rusty-dialog .dialog-body { color: #4e3218; }
-window.rusty-dialog button.suggested,
+window.rusty-dialog button.suggested, window.rusty .picker-bar button.suggested,
 window.rusty-dialog button.destructive {
   background-image: url("file://@@wrap@@/bubbles.png");
   background-size: 24px 21px;
 }
-window.rusty-dialog button.suggested {
+window.rusty-dialog button.suggested, window.rusty .picker-bar button.suggested {
   background-color: @rusty_accent;
   color: white;
   text-shadow: 0 1px 1px rgba(0,0,0,0.45);

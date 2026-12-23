@@ -64,6 +64,9 @@ impl Win {
     /// Files dropped onto `dest`: moved when on the same filesystem (like
     /// Thunar), otherwise copied.
     pub(super) fn drop_files(self: &Rc<Self>, files: Vec<gio::File>, dest: gio::File) -> bool {
+        if self.pick.is_some() {
+            return self.show_dropped(&files);
+        }
         let files: Vec<gio::File> = files.into_iter().filter(|f| !f.equal(&dest)).collect();
         let Some(first) = files.first() else { return false };
         let mv = fileops::same_filesystem(&dest, first);

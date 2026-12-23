@@ -290,7 +290,8 @@ fn add_drag_source(widget: &impl IsA<gtk::Widget>, li: &gtk::ListItem, weak: &We
     let li = li.downgrade();
     let w = weak.clone();
     src.connect_prepare(move |_, _, _| {
-        let s = w.upgrade()?;
+        // Not out of a picker: a slip would move the file being chosen.
+        let s = w.upgrade().filter(|s| s.pick.is_none())?;
         let pos = li.upgrade()?.position();
         if pos == gtk::INVALID_LIST_POSITION {
             return None;

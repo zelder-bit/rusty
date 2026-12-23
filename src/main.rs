@@ -12,6 +12,7 @@ mod integration;
 mod markdown;
 mod net;
 mod packing;
+mod portal;
 mod settings;
 mod style;
 mod updates;
@@ -68,7 +69,7 @@ fn update_theme(change: impl FnOnce(&mut settings::Settings)) {
 pub fn new_window(app: &gtk::Application, folder: Option<gio::File>, select: window::Select) {
     let win = window::Win::new(app, folder, select);
     win.window.present();
-    let first = shared().windows.borrow().is_empty();
+    let first = shared().windows.borrow().iter().all(|w| w.is_picker());
     shared().windows.borrow_mut().push(win.clone());
     if first {
         win.auto_check_updates();
@@ -145,6 +146,22 @@ fn add_options(app: &gtk::Application) {
         None,
     );
     app.add_main_option(
+        "set-file-dialogs",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Use Rusty for other apps' open and save dialogs, and exit",
+        None,
+    );
+    app.add_main_option(
+        "unset-file-dialogs",
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Give other apps their usual open and save dialogs back, and exit",
+        None,
+    );
+    app.add_main_option(
         "update",
         glib::Char::from(0),
         glib::OptionFlags::NONE,
@@ -187,6 +204,10 @@ fn handle_options(app: &gtk::Application, opts: &glib::VariantDict) -> std::ops:
         problems
     } else if opts.contains("unset-default") {
         integration::unset_default()
+    } else if opts.contains("set-file-dialogs") {
+        integration::set_file_dialogs(true, SERVE_DIALOGS_ACTION)
+    } else if opts.contains("unset-file-dialogs") {
+        integration::set_file_dialogs(false, SERVE_DIALOGS_ACTION)
     } else {
         return std::ops::ControlFlow::Continue(()); // start the app
     };
@@ -197,6 +218,7 @@ fn handle_options(app: &gtk::Application, opts: &glib::VariantDict) -> std::ops:
 }
 
 const SERVE_ACTION: &str = "serve-file-manager";
+pub const SERVE_DIALOGS_ACTION: &str = "serve-file-dialogs";
 
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder()
@@ -234,6 +256,19 @@ fn main() -> glib::ExitCode {
         serve.connect_activate(glib::clone!(#[weak] app, move |_, _| {
             if integration::is_default() {
                 dbus::serve(&app);
+            }
+        }));
+        app.add_action(&serve);
+        if integration::has_file_dialogs() {
+            if let Err(e) = integration::write_dialog_files() {
+                eprintln!("rusty: {e}");
+            }
+            portal::serve(app);
+        }
+        let serve = gio::SimpleAction::new(SERVE_DIALOGS_ACTION, None);
+        serve.connect_activate(glib::clone!(#[weak] app, move |_, _| {
+            if integration::has_file_dialogs() {
+                portal::serve(&app);
             }
         }));
         app.add_action(&serve);

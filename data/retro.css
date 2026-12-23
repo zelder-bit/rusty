@@ -30,7 +30,7 @@ window.rusty headerbar {
   min-height: 40px;
 }
 window.rusty headerbar button,
-window.rusty-dialog button,
+window.rusty-dialog button, window.rusty .picker-bar button,
 window.rusty .settings-box togglebutton,
 window.rusty .settings-box > button {
   background-color: @retro_face;
@@ -43,10 +43,10 @@ window.rusty .settings-box > button {
   min-width: 32px; min-height: 30px;
 }
 window.rusty headerbar button:hover,
-window.rusty-dialog button:hover,
+window.rusty-dialog button:hover, window.rusty .picker-bar button:hover,
 window.rusty .settings-box togglebutton:hover { background-color: #c8c8c8; }
 window.rusty headerbar button:active,
-window.rusty-dialog button:active,
+window.rusty-dialog button:active, window.rusty .picker-bar button:active,
 window.rusty .settings-box togglebutton:active {
   box-shadow: inset 1px 1px #000000, inset -1px -1px #ffffff, inset 2px 2px @retro_shadow, inset -2px -2px @retro_light;
   padding-top: 1px; padding-left: 1px;
@@ -117,7 +117,7 @@ window.rusty .crumbs button { color: #000000; border-radius: 0; }
 window.rusty .crumbs button:hover { color: @retro_navy; text-decoration: underline; }
 window.rusty .crumbs button.current { color: #000000; }
 window.rusty .crumbs .sep { color: @retro_shadow; }
-window.rusty .crumbs entry, window.rusty .searchbar entry, window.rusty-dialog entry {
+window.rusty .crumbs entry, window.rusty .searchbar entry, window.rusty-dialog entry, window.rusty .picker-bar entry {
   background-color: #ffffff;
   color: #000000;
   border: none;
@@ -239,8 +239,8 @@ window.rusty popover.menu modelbutton:selected { background-color: @rusty_accent
 window.rusty-dialog { border-top: 22px solid @retro_navy; padding: 3px; }
 window.rusty-dialog .dialog-title { font-size: 18px; font-weight: 700; }
 window.rusty-dialog .dialog-body { color: #000000; }
-window.rusty-dialog button { min-width: 80px; min-height: 26px; }
-window.rusty-dialog button.suggested {
+window.rusty-dialog button, window.rusty .picker-bar button { min-width: 80px; min-height: 26px; }
+window.rusty-dialog button.suggested, window.rusty .picker-bar button.suggested {
   background-color: @retro_face;
   color: #000000;
   box-shadow: 0 0 0 1px #000000, inset -1px -1px #000000, inset 1px 1px #ffffff, inset -2px -2px @retro_shadow, inset 2px 2px @retro_light;
