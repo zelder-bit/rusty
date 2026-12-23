@@ -83,6 +83,8 @@ rusty/
 ├── WALKTHROUGH.md          this document
 ├── LICENSE                 MIT
 ├── .github/workflows/release.yml   builds the prebuilt downloads for each release
+├── .github/workflows/test.yml      runs every check below on each pull request
+├── tests/desktops/         checks Rusty next to each desktop's own file manager
 ├── src/
 │   ├── main.rs             start-up, command-line options, state shared by all windows
 │   ├── settings.rs         Mode, Accent, View, SortKey and the settings file
@@ -3022,6 +3024,30 @@ One test, `embeds_by_meaning`, is marked `#[ignore]`: it needs the downloaded mo
 The archive, plan, index and chats tests write real files into a temporary folder and delete them afterwards. Nothing else touches your disk, and no test calls a real AI.
 
 `cargo clippy --all-targets` runs **Clippy**, Rust's linter, which points out code that works but could be simpler or is a common source of bugs. The code is kept Clippy-clean.
+
+GitHub runs all of this on every pull request (`.github/workflows/test.yml`), with the desktop checks below.
+
+### Checking other desktops
+
+```sh example
+cargo build
+tests/desktops/run.sh            # all of them
+tests/desktops/run.sh kde mate   # just these
+```
+
+The unit tests can't tell whether **Show in folder** opens Rusty or Dolphin on KDE. `run.sh` can: for XFCE, GNOME, KDE, Cinnamon, MATE and LXQt it builds a Docker container with that desktop's file manager and terminal (`Dockerfile`), and runs `check.sh` inside. Your own desktop isn't touched. Every check starts with an empty home folder, its own session bus and an invisible display.
+
+| Check | What has to happen |
+| --- | --- |
+| `becomes_default` | folders open in Rusty after `--set-default` |
+| `show_in_folder` | "Show in folder" starts Rusty when nothing is running |
+| `show_in_folder_manager_first` | the same, when the desktop's file manager was running already |
+| `show_in_folder_rusty_first` | the same, when it starts after Rusty |
+| `turning_off` | `--unset-default` puts everything back and leaves nothing behind |
+| `opens_terminal` | **Open Terminal Here** opens the desktop's terminal |
+| `wayland_menu_entry` | GNOME and KDE only, in a real Wayland session: the desktop finds Rusty's menu entry, and so its icon, from its window |
+
+Some of these don't work yet. `known_failures` in `check.sh` lists them, and they don't fail the run. A listed check that starts passing does, so whoever fixes it also takes it off the list.
 
 ### Running a development build
 
