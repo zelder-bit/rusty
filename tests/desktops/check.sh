@@ -142,15 +142,19 @@ turning_off_after_choice() {
   printf '[Desktop Entry]\nType=Application\nName=Other\nExec=true %%U\nMimeType=inode/directory;\n' >~/.local/share/applications/other.desktop
   update-desktop-database ~/.local/share/applications
   gio mime inode/directory other.desktop >/dev/null
+  if [ "$DESKTOP" = xfce ]; then mkdir -p ~/.config/xfce4; echo FileManager=pcmanfm >~/.config/xfce4/helpers.rc; fi
   rusty --set-default
   rusty --set-default
-  expect_undone other.desktop
+  expect_undone other.desktop || return 1
+  [ "$DESKTOP" != xfce ] || grep -qx FileManager=pcmanfm ~/.config/xfce4/helpers.rc || { echo "XFCE's own setting didn't come back"; return 1; }
 }
 
-# Made the default by 0.3.6 or older, which didn't note what was there before.
+# Made the default by 0.3.6 or older, which replaced what was there before.
 turning_off_after_upgrade() {
   rusty --set-default
-  rm -f ~/.config/rusty/previous-file-manager.json
+  gio mime inode/directory rusty.desktop >/dev/null
+  gio mime x-directory/normal rusty.desktop >/dev/null
+  [ "$DESKTOP" != xfce ] || echo FileManager=rusty >~/.config/xfce4/helpers.rc
   expect_undone "$folders"
 }
 

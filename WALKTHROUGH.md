@@ -1156,28 +1156,20 @@ Every desktop has the first of these "defaults", and XFCE has a second. Rusty se
 ```rust
 pub fn make_default() -> Vec<String> {
     let mut problems = vec![];
-    let mut before = Before::load();
-    before.note(&fs::read_to_string(mimeapps_file()).unwrap_or_default(), xfce_file_manager());
-    problems.extend(before.save().err());
-    match app_by_id(DESKTOP_ID) {
-        None => problems.push(format!("{DESKTOP_ID} is not installed; run install.sh first")),
-        Some(info) => {
-            for mime in FOLDER_TYPES {
-                if let Err(e) = info.set_as_default_for_type(mime) {
-                    problems.push(format!("{mime}: {}", e.message()));
-                }
-            }
-        }
+    if app_by_id(DESKTOP_ID).is_some() {
+        problems.extend(edit_file(&mimeapps_file(), |t| prefer_in_mimeapps(t, true)).err());
+    } else {
+        problems.push(format!("{DESKTOP_ID} is not installed; run install.sh first"));
     }
     if desktop::is_xfce() {
-        problems.extend(set_xfce_file_manager(Some(HELPER_NAME)).err());
+        problems.extend(edit_file(&helpers_rc(), |t| Ok(prefer_in_helpers(t, true))).err());
     }
     // … then "Show in folder", below
     problems
 }
 ```
 
-`app_by_id("rusty.desktop")` finds Rusty's installed menu entry, and `set_as_default_for_type` writes the xdg-mime association (into `~/.config/mimeapps.list`). `set_xfce_file_manager` rewrites `helpers.rc`, keeping every other line and replacing just the `FileManager=` one. Other desktops don't have that file, so it's left alone there.
+`app_by_id("rusty.desktop")` checks that Rusty's menu entry is installed. `prefer_in_mimeapps` then puts Rusty first in the list of apps for folders in `~/.config/mimeapps.list`; the apps you had there stay behind it. `prefer_in_helpers` sets the `FileManager=` line in `helpers.rc` and keeps every other line. Other desktops don't have that file, so it's left alone there.
 
 `make_default` is called from three places: the **Make Rusty my default file manager** button, `rusty --set-default`, and therefore `./install.sh --set-default`. There is exactly one copy of this logic.
 
@@ -1185,7 +1177,9 @@ pub fn make_default() -> Vec<String> {
 
 `unset_default` is its mirror, used by `./install.sh --uninstall`. It only changes things **if Rusty is currently the default**. If you've since picked a different file manager, uninstalling Rusty leaves your choice alone.
 
-To put things back, Rusty has to know what was there. `Before` holds the file managers *you* had picked, and `make_default` saves it to `~/.config/rusty/previous-file-manager.json`. If you hadn't picked one, or Rusty was made the default by 0.3.6 or older, there's nothing to put back. Then `unset_default` takes Rusty's lines out, and the desktop's own choice applies again: Nautilus on GNOME, Dolphin on KDE, and so on. Should that still come out as Rusty (it can open folders too, until it's uninstalled), `desktop::file_manager()` names the desktop's own.
+To put things back, Rusty has to know what was there, and both files say so themselves. In `mimeapps.list` your earlier file manager is simply next in the list, so taking Rusty out is enough. (It even works if Rusty just disappears: apps that aren't installed are skipped.) `helpers.rc` has room for one name, so the earlier one waits in a line of Rusty's own, `FileManagerBeforeRusty=`.
+
+If you hadn't picked one, or Rusty was made the default by 0.3.6 or older, which replaced the list, the desktop's own choice applies again: Nautilus on GNOME, Dolphin on KDE, and so on. Should that still come out as Rusty (it can open folders too, until it's uninstalled), `desktop::file_manager()` names the desktop's own.
 
 ### Opening a terminal
 
@@ -3010,7 +3004,7 @@ mod tests {
 | `natural_order` | `fileops.rs` | `File1`, `file2`, `file10` in that order |
 | `zip_roundtrip`, `tar_gz_roundtrip` | `archive.rs` | compress a folder tree and a file, extract it, compare every file's contents |
 | `names` | `archive.rs` | archive names for one or several items; what counts as extractable |
-| `earlier_file_managers_come_back` | `integration.rs` | switching the default on and off keeps everything else in `mimeapps.list` |
+| `earlier_file_managers_come_back`, `earlier_xfce_helper_comes_back` | `integration.rs` | switching the default on and off keeps everything else in `mimeapps.list` and `helpers.rc` |
 | `terminals_in_order`, `own_terminals_are_known` | `desktop.rs` | which terminal is tried first, and with which options |
 | `reads_old_and_partial_files` | `settings.rs` | old and partial settings files load; bad accents are rejected |
 | `roundtrip` | `settings.rs` | settings survive saving and loading |
@@ -3061,7 +3055,7 @@ The unit tests can't tell whether **Show in folder** opens Rusty or Dolphin on K
 | `show_in_folder_rusty_first` | the same, when it starts after Rusty |
 | `turning_off` | `--unset-default` gives folders back to the desktop's file manager and leaves nothing behind |
 | `turning_off_after_choice` | the same, back to a file manager you had picked yourself |
-| `turning_off_after_upgrade` | the same, when an older Rusty didn't note what was there |
+| `turning_off_after_upgrade` | the same, when an older Rusty replaced what was there |
 | `opens_terminal` | **Open Terminal Here** opens the desktop's terminal, in that folder |
 | `wayland_menu_entry` | GNOME and KDE only, in a real Wayland session: the desktop finds Rusty's menu entry, and so its icon, from its window |
 
