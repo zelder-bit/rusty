@@ -12,38 +12,39 @@ pub fn names() -> Vec<String> {
     var.split(':').filter(|d| !d.is_empty()).map(str::to_lowercase).collect()
 }
 
+/// What a desktop comes with.
+pub struct Desktop {
+    /// As in `names`.
+    name: &'static str,
+    /// Its file manager's desktop entry.
+    pub file_manager: &'static str,
+    terminal: &'static str,
+    /// The terminal picked in its settings, where Rusty has to read that itself.
+    chosen_terminal: fn() -> Option<String>,
+}
+
+#[rustfmt::skip]
+const DESKTOPS: &[Desktop] = &[
+    // XFCE has exo-open and GNOME xdg-terminal-exec to start the chosen one.
+    Desktop { name: "xfce", file_manager: "thunar.desktop", terminal: "xfce4-terminal", chosen_terminal: || None },
+    Desktop { name: "gnome", file_manager: "org.gnome.Nautilus.desktop", terminal: "ptyxis", chosen_terminal: || None },
+    Desktop { name: "kde", file_manager: "org.kde.dolphin.desktop", terminal: "konsole", chosen_terminal: kde_terminal },
+    Desktop { name: "x-cinnamon", file_manager: "nemo.desktop", terminal: "gnome-terminal",
+              chosen_terminal: || exec_setting("org.cinnamon.desktop.default-applications.terminal") },
+    Desktop { name: "mate", file_manager: "caja-folder-handler.desktop", terminal: "mate-terminal",
+              chosen_terminal: || exec_setting("org.mate.applications-terminal") },
+    Desktop { name: "lxqt", file_manager: "pcmanfm-qt.desktop", terminal: "qterminal", chosen_terminal: || None },
+];
+
+/// The desktop that's running, if it's one Rusty knows.
+pub fn current() -> Option<&'static Desktop> {
+    names().iter().find_map(|n| DESKTOPS.iter().find(|d| d.name == n))
+}
+
 /// Whether XFCE's own settings apply. Assumed when there's no telling, such
 /// as over SSH: they do nothing on other desktops.
 pub fn is_xfce() -> bool {
-    let names = names();
-    names.is_empty() || names.iter().any(|n| n == "xfce")
-}
-
-/// What each desktop comes with: name, file manager, terminal.
-const OWN: &[(&str, &str, &str)] = &[
-    ("xfce", "thunar.desktop", "xfce4-terminal"),
-    ("gnome", "org.gnome.Nautilus.desktop", "ptyxis"),
-    ("kde", "org.kde.dolphin.desktop", "konsole"),
-    ("x-cinnamon", "nemo.desktop", "gnome-terminal"),
-    ("mate", "caja-folder-handler.desktop", "mate-terminal"),
-    ("lxqt", "pcmanfm-qt.desktop", "qterminal"),
-];
-
-fn own() -> Option<&'static (&'static str, &'static str, &'static str)> {
-    names().iter().find_map(|n| OWN.iter().find(|o| o.0 == n))
-}
-
-/// The desktop's own file manager, or failing that any other than Rusty.
-pub fn file_manager() -> Option<gio::AppInfo> {
-    let others: Vec<gio::AppInfo> = gio::AppInfo::all_for_type("inode/directory")
-        .into_iter()
-        .filter(|a| a.id().as_deref() != Some(crate::integration::DESKTOP_ID))
-        .collect();
-    let id = own().map(|o| o.1);
-    // Code editors open folders too, so look for the category.
-    let is_manager =
-        |a: &gio::AppInfo| a.id().is_some_and(|id| crate::integration::categories(&id).iter().any(|c| c == "FileManager"));
-    others.iter().find(|a| a.id().as_deref() == id).or_else(|| others.iter().find(|a| is_manager(a))).cloned()
+    names().is_empty() || current().is_some_and(|d| d.name == "xfce")
 }
 
 // ---------- terminals ----------
@@ -78,35 +79,20 @@ const TERMINALS: &[Terminal] = &[
     terminal("xterm", &[], &["-e"]),
 ];
 
-/// The terminal picked in the desktop's settings, on desktops that have such
-/// a setting of their own.
-fn chosen_terminal() -> Option<String> {
-    let names = names();
-    let on = |name: &str| names.iter().any(|n| n == name);
-    let command = if on("x-cinnamon") {
-        setting("org.cinnamon.desktop.default-applications.terminal")
-    } else if on("mate") {
-        setting("org.mate.applications-terminal")
-    } else if on("kde") {
-        let kf = glib::KeyFile::new();
-        kf.load_from_file(glib::user_config_dir().join("kdeglobals"), glib::KeyFileFlags::NONE).ok()?;
-        kf.string("General", "TerminalApplication").ok().map(String::from)
-    } else {
-        None
-    }?;
-    // Sometimes a full path or with options: only the program matters here.
-    let program = command.split_whitespace().next()?;
-    Some(program.rsplit('/').next()?.to_string())
+fn kde_terminal() -> Option<String> {
+    let kf = glib::KeyFile::new();
+    kf.load_from_file(glib::user_config_dir().join("kdeglobals"), glib::KeyFileFlags::NONE).ok()?;
+    kf.string("General", "TerminalApplication").ok().map(String::from)
 }
 
 /// The `exec` value of a GSettings schema that may not be installed.
-fn setting(schema: &str) -> Option<String> {
+fn exec_setting(schema: &str) -> Option<String> {
     let schema = gio::SettingsSchemaSource::default()?.lookup(schema, true)?;
     schema.has_key("exec").then(|| gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None).string("exec").to_string())
 }
 
 /// The commands to try, best first, for a terminal window in `folder`,
-/// running `program` if it isn't empty.
+/// running `program` if it isn't empty. `chosen` is a program or its path.
 fn terminal_commands(folder: &str, program: &[String], xfce: bool, chosen: Option<&str>, own: Option<&str>) -> Vec<Vec<String>> {
     let mut commands: Vec<Vec<String>> = vec![];
     let command = |t: &Terminal| {
@@ -125,7 +111,15 @@ fn terminal_commands(folder: &str, program: &[String], xfce: bool, chosen: Optio
     if xfce && program.is_empty() {
         commands.push(["exo-open", "--working-directory", folder, "--launch", "TerminalEmulator"].map(String::from).to_vec());
     }
-    commands.extend(chosen.and_then(known).map(command));
+    if let Some(chosen) = chosen {
+        match known(chosen.rsplit('/').next().unwrap_or(chosen)) {
+            Some(t) => commands.push(command(t)),
+            // Not in the table: it still opens in the folder it's started in,
+            // but there's no telling how to have it run a program.
+            None if program.is_empty() => commands.push(vec![chosen.to_string()]),
+            None => {}
+        }
+    }
     // The freedesktop.org way to start the user's terminal, which GNOME uses.
     // Without options: older versions take those for the program to run.
     commands.push(std::iter::once("xdg-terminal-exec".to_string()).chain(program.iter().cloned()).collect());
@@ -136,9 +130,12 @@ fn terminal_commands(folder: &str, program: &[String], xfce: bool, chosen: Optio
 
 /// Open the user's terminal in `folder`, running `program` if it isn't empty.
 /// Returns whether one could be started.
-fn start_terminal(folder: &Path, program: &[String]) -> bool {
+pub fn open_terminal(folder: &Path, program: &[String]) -> bool {
+    let desktop = current();
+    // Sometimes with options: only the program matters here.
+    let chosen = desktop.and_then(|d| (d.chosen_terminal)()).and_then(|c| c.split_whitespace().next().map(String::from));
     let commands =
-        terminal_commands(&folder.to_string_lossy(), program, is_xfce(), chosen_terminal().as_deref(), own().map(|o| o.2));
+        terminal_commands(&folder.to_string_lossy(), program, is_xfce(), chosen.as_deref(), desktop.map(|d| d.terminal));
     for c in commands.into_iter().filter(|c| glib::find_program_in_path(&c[0]).is_some()) {
         if let Ok(mut child) = Command::new(&c[0]).args(&c[1..]).current_dir(folder).stdin(Stdio::null()).spawn() {
             // Reap the child so it doesn't linger as a zombie.
@@ -149,17 +146,13 @@ fn start_terminal(folder: &Path, program: &[String]) -> bool {
     false
 }
 
-pub fn open_terminal(folder: &Path) -> bool {
-    start_terminal(folder, &[])
-}
-
 /// Run `argv` in a new terminal window, starting in `dir`. When the program
 /// ends the terminal keeps a shell open there, so its output stays readable.
 pub fn run_in_terminal(dir: &Path, argv: &[String]) -> Result<(), String> {
     // sh -c '"$@"; exec "${SHELL:-sh}"' sh PROGRAM ARGS…  (no quoting needed)
     let mut program: Vec<String> = vec!["sh".into(), "-c".into(), r#""$@"; exec "${SHELL:-sh}""#.into(), "sh".into()];
     program.extend(argv.iter().cloned());
-    if start_terminal(dir, &program) { Ok(()) } else { Err("Couldn't find a terminal to open".into()) }
+    if open_terminal(dir, &program) { Ok(()) } else { Err("Couldn't find a terminal to open".into()) }
 }
 
 #[cfg(test)]
@@ -173,10 +166,12 @@ mod tests {
         };
         assert_eq!(programs(true, &[], None, Some("xfce4-terminal"))[..3], ["exo-open", "xdg-terminal-exec", "xfce4-terminal"]);
         assert_eq!(programs(false, &[], Some("kitty"), Some("konsole"))[..3], ["kitty", "xdg-terminal-exec", "konsole"]);
-        assert_eq!(programs(false, &[], Some("unheard-of"), None)[..2], ["xdg-terminal-exec", "x-terminal-emulator"]);
+        assert_eq!(programs(false, &[], Some("/opt/tilix"), None)[..2], ["/opt/tilix", "xdg-terminal-exec"]);
+        assert_eq!(programs(false, &[], Some("/usr/bin/kitty"), None)[0], "kitty");
 
         let run = ["claude".to_string(), "--resume".to_string()];
         assert_ne!(programs(true, &run, None, None)[0], "exo-open");
+        assert_eq!(programs(false, &run, Some("tilix"), None)[0], "xdg-terminal-exec");
         let konsole = &terminal_commands("/a b", &run, false, Some("konsole"), None)[0];
         assert_eq!(konsole, &["konsole", "--workdir", "/a b", "-e", "claude", "--resume"]);
         let mate = &terminal_commands("/a b", &[], false, Some("mate-terminal"), None)[0];
@@ -185,8 +180,8 @@ mod tests {
 
     #[test]
     fn own_terminals_are_known() {
-        for (desktop, _, own) in OWN {
-            assert!(TERMINALS.iter().any(|t| t.program == *own), "{desktop}: {own}");
+        for d in DESKTOPS {
+            assert!(TERMINALS.iter().any(|t| t.program == d.terminal), "{}: {}", d.name, d.terminal);
         }
     }
 }

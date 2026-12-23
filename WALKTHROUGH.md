@@ -1179,7 +1179,7 @@ pub fn make_default() -> Vec<String> {
 
 To put things back, Rusty has to know what was there, and both files say so themselves. In `mimeapps.list` your earlier file manager is simply next in the list, so taking Rusty out is enough. (It even works if Rusty just disappears: apps that aren't installed are skipped.) `helpers.rc` has room for one name, so the earlier one waits in a line of Rusty's own, `FileManagerBeforeRusty=`.
 
-If you hadn't picked one, or Rusty was made the default by 0.3.6 or older, which replaced the list, the desktop's own choice applies again: Nautilus on GNOME, Dolphin on KDE, and so on. Should that still come out as Rusty (it can open folders too, until it's uninstalled), `desktop::file_manager()` names the desktop's own.
+If you hadn't picked one, or Rusty was made the default by 0.3.6 or older, which replaced the list, the desktop's own choice applies again: Nautilus on GNOME, Dolphin on KDE, and so on. Should that still come out as Rusty (it can open folders too, until it's uninstalled), `other_file_manager()` finds the desktop's own.
 
 ### Opening a terminal
 
@@ -1189,6 +1189,8 @@ If you hadn't picked one, or Rusty was made the default by 0.3.6 or older, which
 2. `xdg-terminal-exec`, the freedesktop.org way to start your chosen terminal, which GNOME uses;
 3. the terminal the desktop comes with;
 4. any other terminal in the `TERMINALS` table.
+
+A terminal you picked that isn't in the table still opens. Only **Resume**, which has to run a program in it, uses the next one.
 
 ```rust
     terminal("konsole", &["--workdir", "{}"], &["-e"]),
@@ -3057,6 +3059,7 @@ The unit tests can't tell whether **Show in folder** opens Rusty or Dolphin on K
 | `turning_off_after_choice` | the same, back to a file manager you had picked yourself |
 | `turning_off_after_upgrade` | the same, when an older Rusty replaced what was there |
 | `opens_terminal` | **Open Terminal Here** opens the desktop's terminal, in that folder |
+| `opens_chosen_terminal` | KDE, Cinnamon and MATE only: the same, with the terminal picked in the desktop's settings |
 | `wayland_menu_entry` | GNOME and KDE only, in a real Wayland session: the desktop finds Rusty's menu entry, and so its icon, from its window |
 
 Some of these don't work yet. `known_failures` in `check.sh` lists them, and they don't fail the run. A listed check that starts passing does, so whoever fixes it also takes it off the list.

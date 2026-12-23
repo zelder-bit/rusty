@@ -346,6 +346,17 @@ fn remove_service_files() {
     }
 }
 
+/// The desktop's own file manager, or failing that any other than Rusty.
+fn other_file_manager() -> Option<gio::AppInfo> {
+    let mut others = gio::AppInfo::all_for_type("inode/directory");
+    others.retain(|a| a.id().is_some_and(|id| id != DESKTOP_ID));
+    let own = desktop::current().map(|d| d.file_manager);
+    let own = others.iter().position(|a| a.id().as_deref() == own);
+    // Code editors open folders too, so look for the category.
+    let is_manager = |a: &gio::AppInfo| a.id().is_some_and(|id| categories(&id).iter().any(|c| c == "FileManager"));
+    own.or_else(|| others.iter().position(is_manager)).map(|i| others.swap_remove(i))
+}
+
 /// Give folders back to the file manager picked before Rusty, or else to the
 /// desktop's own (`rusty --unset-default`, used by `install.sh --uninstall`).
 /// Changes nothing if another one has been picked since.
@@ -358,7 +369,7 @@ pub fn unset_default() -> Vec<String> {
     // With nothing picked, any app that opens folders can come out as the
     // default, and until it's uninstalled that includes Rusty.
     let ours = opens_folders();
-    if let Some(manager) = desktop::file_manager().filter(|_| ours) {
+    if let Some(manager) = other_file_manager().filter(|_| ours) {
         for mime in FOLDER_TYPES {
             if let Err(e) = manager.set_as_default_for_type(mime) {
                 problems.push(format!("{mime}: {}", e.message()));
@@ -589,7 +600,7 @@ pub fn set_file_dialogs(on: bool, serve_action: &str) -> Vec<String> {
 }
 
 /// The menu categories in an app's desktop entry.
-pub fn categories(id: &str) -> Vec<String> {
+fn categories(id: &str) -> Vec<String> {
     let kf = glib::KeyFile::new();
     if kf.load_from_data_dirs(format!("applications/{id}"), glib::KeyFileFlags::NONE).is_err() {
         return vec![];

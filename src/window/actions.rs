@@ -199,7 +199,7 @@ impl Win {
     }
 
     fn open_terminal(&self, folder: &gio::File) {
-        let ok = folder.path().is_some_and(|p| crate::desktop::open_terminal(&p));
+        let ok = folder.path().is_some_and(|p| crate::desktop::open_terminal(&p, &[]));
         if !ok {
             self.show_banner("Couldn't open a terminal here", true);
         }

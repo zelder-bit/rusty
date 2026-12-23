@@ -9,37 +9,41 @@ set -uo pipefail
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 SELF="$SRC/tests/desktops/check.sh"
 
+checks=(becomes_default show_in_folder show_in_folder_manager_first show_in_folder_rusty_first turning_off turning_off_after_choice turning_off_after_upgrade opens_terminal)
+
+# All that differs per desktop.
+known_failures=(show_in_folder_manager_first)
 case "$DESKTOP" in
   xfce)
     export XDG_CURRENT_DESKTOP=XFCE
-    manager=(thunar --daemon); folders=thunar.desktop; terminal=xfce4-terminal ;;
+    manager=(thunar --daemon); folders=thunar.desktop; terminal=xfce4-terminal
+    known_failures=() ;;
   gnome)
     export XDG_CURRENT_DESKTOP=ubuntu:GNOME
-    manager=(nautilus --gapplication-service); folders=org.gnome.Nautilus.desktop; terminal=ptyxis ;;
+    manager=(nautilus --gapplication-service); folders=org.gnome.Nautilus.desktop; terminal=ptyxis
+    checks+=(wayland_menu_entry)
+    known_failures+=(wayland_menu_entry) ;;
   kde)
     export XDG_CURRENT_DESKTOP=KDE
-    manager=(dolphin --daemon); folders=org.kde.dolphin.desktop; terminal=konsole ;;
+    manager=(dolphin --daemon); folders=org.kde.dolphin.desktop; terminal=konsole
+    choose_terminal() { printf '[General]\nTerminalApplication=%s\n' "$1" >~/.config/kdeglobals; }
+    checks+=(opens_chosen_terminal wayland_menu_entry)
+    known_failures+=(wayland_menu_entry) ;;
   cinnamon)
     export XDG_CURRENT_DESKTOP=X-Cinnamon
-    manager=(nemo --no-default-window); folders=nemo.desktop; terminal=gnome-terminal ;;
+    manager=(nemo --no-default-window); folders=nemo.desktop; terminal=gnome-terminal
+    choose_terminal() { gsettings set org.cinnamon.desktop.default-applications.terminal exec "$1"; }
+    checks+=(opens_chosen_terminal) ;;
   mate) # Caja draws the desktop, so it runs from login to logout.
     export XDG_CURRENT_DESKTOP=MATE
-    manager=(caja --no-default-window --force-desktop); folders=caja-folder-handler.desktop; terminal=mate-terminal ;;
+    manager=(caja --no-default-window --force-desktop); folders=caja-folder-handler.desktop; terminal=mate-terminal
+    choose_terminal() { gsettings set org.mate.applications-terminal exec "$1"; }
+    checks+=(opens_chosen_terminal) ;;
   lxqt) # So does PCManFM-Qt.
     export XDG_CURRENT_DESKTOP=LXQt
     manager=(pcmanfm-qt --desktop); folders=pcmanfm-qt.desktop; terminal=qterminal ;;
   *) echo "DESKTOP isn't set to a known desktop" >&2; exit 2 ;;
 esac
-
-checks=(becomes_default show_in_folder show_in_folder_manager_first show_in_folder_rusty_first turning_off turning_off_after_choice turning_off_after_upgrade opens_terminal)
-case "$DESKTOP" in gnome | kde) checks+=(wayland_menu_entry) ;; esac
-
-known_failures() {
-  case "$DESKTOP" in
-    gnome | kde) echo show_in_folder_manager_first wayland_menu_entry ;;
-    cinnamon | mate | lxqt) echo show_in_folder_manager_first ;;
-  esac
-}
 
 # ---------- helpers for the checks
 
@@ -158,15 +162,33 @@ turning_off_after_upgrade() {
   expect_undone "$folders"
 }
 
-# A shell has to be running in the folder, and in the right terminal.
-opens_terminal() {
+# "Open Terminal Here" in ~/Zebra.
+terminal_here() {
   background rusty ~/Zebra
   wait_for 10 zebra_window || { echo "Rusty didn't open"; return 1; }
   gdbus call --session -d io.github.zelder_bit.Rusty -o /io/github/zelder_bit/Rusty/window/1 \
     -m org.gtk.Actions.Activate open-terminal '[]' '{}' >/dev/null
+}
+
+# A shell has to be running in the folder, and in the right terminal.
+opens_terminal() {
+  terminal_here || return 1
   wait_for 8 pgrep -f "$terminal" || { echo "$terminal didn't open"; return 1; }
   wait_for 8 shell_in_zebra || { echo "opened $terminal, but not in the folder"; return 1; }
   echo "opened $terminal in the folder"
+}
+
+# One that Rusty has never heard of, picked in the desktop's settings.
+opens_chosen_terminal() {
+  export GSETTINGS_BACKEND=keyfile
+  mkdir -p ~/.config
+  printf '#!/bin/sh\npwd >~/opened-in\n' >~/my-terminal
+  chmod +x ~/my-terminal
+  choose_terminal ~/my-terminal
+  terminal_here || return 1
+  wait_for 8 test -s ~/opened-in || { echo "the chosen terminal didn't open"; return 1; }
+  echo "opened the chosen terminal in $(basename "$(cat ~/opened-in)")"
+  [ "$(cat ~/opened-in)" = "$(realpath ~/Zebra)" ]
 }
 
 shell_in_zebra() {
@@ -233,7 +255,7 @@ for check in "${checks[@]}"; do
     timeout 60 xvfb-run -a dbus-run-session -- "$SELF" --one "$check" 2>"$home/err")"
   code=$?
   known=no
-  [[ " $(known_failures) " = *" $check "* ]] && known=yes
+  [[ " ${known_failures[*]} " = *" $check "* ]] && known=yes
   case "$code/$known" in
     0/no) word="ok        " ;;
     0/yes) word="NOW PASSES"; status=1; out="$out (take it off known_failures)" ;;
