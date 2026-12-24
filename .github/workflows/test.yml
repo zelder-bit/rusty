@@ -1,0 +1,72 @@
+# Checks every pull request: the unit tests, Clippy, and Rusty on each desktop
+# it supports (tests/desktops).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GTK 4 and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev adwaita-icon-theme xvfb
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: tests-${{ runner.os }}-
+
+      - name: Unit tests
+        run: cargo test --locked
+
+      - name: File picker test (needs a display)
+        run: xvfb-run -a cargo test --locked -- --ignored picker
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo build --locked && strip -o rusty target/debug/rusty
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rusty
+          path: rusty
+          retention-days: 1
+
+  desktops:
+    needs: unit
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [xfce, gnome, kde, cinnamon, mate, lxqt]
+    name: On ${{ matrix.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rusty
+
+      - name: Check Rusty on ${{ matrix.desktop }}
+        run: |
+          chmod +x rusty
+          RUSTY=rusty tests/desktops/run.sh ${{ matrix.desktop }}
