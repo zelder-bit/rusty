@@ -18,7 +18,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 - **Header bar**: back, forward, up, home, reload, new folder, terminal here and **Ask AI**
 - **File work**: copy, cut and paste (Thunar-compatible clipboard), drag and drop, rename, Trash and restore, compress to .zip or .tar.gz, and extract .zip, .7z, .tar (plain, .gz, .xz, .bz2, .zst) and single .gz, .xz, .bz2 or .zst files, with Extract Here or Extract To… in the right-click menu
 - **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`)
-- **Personalize**: an accent colour and seven modes: XFCE theme, Light, Dark, Aero, Blocks, Retro and Bubble Wrap
+- **Personalize**: an accent colour and seven modes: System theme, Light, Dark, Aero, Blocks, Retro and Bubble Wrap
 - **XFCE integration**: shows up in *Default Applications*, and opens for "Show in folder" from Firefox, Chromium and Flatpak apps
 - **Open and save dialogs** (optional): choose files for other apps in Rusty, with your tiles, pane and mode
 - **Updates itself** from GitHub releases (daily check, can be turned off)
@@ -57,7 +57,7 @@ Installs the latest release to `~/.local` (x86_64 and aarch64, needs GTK 4.8+). 
 
 From a clone: `./install.sh`. System-wide: `sudo PREFIX=/usr/local ./install.sh`. Remove: `./install.sh --uninstall`.
 
-`rusty --set-default` / `--unset-default` switch the default file manager, and `rusty --update` updates from a terminal.
+`rusty --set-default` / `--unset-default` switch the default file manager and back to the one you had, and `rusty --update` updates from a terminal.
 
 ### Other apps' open and save dialogs
 

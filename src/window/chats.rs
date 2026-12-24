@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::chats::{self, Chat, Mention};
-use crate::integration;
 
 type MenuFn = Box<dyn Fn(&Rc<Win>)>;
 
@@ -390,7 +389,7 @@ impl Win {
 
     fn resume_chat(&self, chat: &Chat) {
         let dir = chat.cwd.clone().filter(|d| d.is_dir()).unwrap_or_else(glib::home_dir);
-        let r = chat.harness().resume_command(chat).and_then(|argv| integration::run_in_terminal(&dir, &argv));
+        let r = chat.harness().resume_command(chat).and_then(|argv| crate::desktop::run_in_terminal(&dir, &argv));
         match r {
             Ok(()) => self.show_banner(&format!("Resuming “{}” in a terminal", chat.title), false),
             Err(e) => self.show_banner(&e, true),

@@ -42,7 +42,7 @@ impl Mode {
     fn palette(self) -> Palette {
         match self {
             // Standard named colours every GTK theme defines, so this follows
-            // whatever theme XFCE has selected (via XSettings).
+            // whatever GTK theme the desktop has selected.
             Mode::System => Palette {
                 bg: "@theme_bg_color",
                 fg: "@theme_fg_color",
@@ -124,9 +124,9 @@ impl Mode {
     }
 }
 
-/// Whether the "Theme" accent follows the XFCE theme's selection colour in
+/// Whether the "Theme" accent follows the system theme's selection colour in
 /// this mode (false: the mode brings its own accent, e.g. Aero's sky blue).
-pub fn theme_accent_follows_xfce(mode: Mode) -> bool {
+pub fn theme_accent_follows_system(mode: Mode) -> bool {
     mode.palette().theme_accent.starts_with('@')
 }
 
@@ -137,7 +137,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Accent::Hex(h) => h.as_str(), // validated when the settings were read
     };
     let css = match mode {
-        // The XFCE theme mode is meant to look like the theme: no base layer.
+        // The System theme mode is meant to look like the theme: no base layer.
         Mode::System => TEMPLATE.to_string(),
         Mode::Aero => format!("{TEMPLATE}\n{FIXED}\n{AERO}"),
         Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),

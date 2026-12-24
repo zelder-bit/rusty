@@ -166,7 +166,7 @@ fn header_bar(window: &gtk::ApplicationWindow, root: &gtk::Box, picking: bool) -
     let hb = gtk::HeaderBar::new();
     hb.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
     if shared().settings.borrow().system_titlebar {
-        // Let xfwm4 draw the frame so it matches the XFCE window theme;
+        // Let the window manager draw the frame so it matches the others;
         // the bar becomes a plain toolbar inside the window.
         hb.set_show_title_buttons(false);
         root.append(&hb);
