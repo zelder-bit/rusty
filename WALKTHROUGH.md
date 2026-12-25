@@ -90,6 +90,8 @@ rusty/
 │   ├── settings.rs         Mode, Accent, View, SortKey and the settings file
 │   ├── fileops.rs          FileItem, folder listing, copy/move/trash/delete/restore, sorting keys
 │   ├── archive.rs          compress to .zip / .tar.gz, extract .zip / .tar / .tar.gz
+│   ├── launch.rs           running AppImages, programs and scripts
+│   ├── properties.rs       what Properties shows and changes, without any widgets
 │   ├── integration.rs      GTK bookmarks, default file manager, editors
 │   ├── dbus.rs             org.freedesktop.FileManager1 ("Show in folder" from other apps)
 │   ├── portal.rs           other apps' open and save dialogs (xdg-desktop-portal)
@@ -131,6 +133,8 @@ rusty/
 │       ├── updates.rs      the update check, offer, install and restart
 │       ├── menus.rs        right-click menus and the ☰ menu
 │       ├── clipboard.rs    copy, cut, paste, drag and drop
+│       ├── launch.rs       running the selected file, asking first
+│       ├── properties.rs   the Properties window
 │       ├── personalize.rs  the Personalize popover
 │       ├── picker.rs       picker mode: the window as an open or save dialog
 │       ├── chats.rs        the Recent chats panel
@@ -163,9 +167,11 @@ mod desktop;
 mod dialog;
 mod fileops;
 mod integration;
+mod launch;
 mod markdown;
 mod net;
 mod portal;
+mod properties;
 mod settings;
 mod style;
 mod updates;
@@ -779,6 +785,8 @@ pub struct FileItem {
     pub local_path: Option<PathBuf>,
     pub orig_path: Option<PathBuf>,
     pub type_desc: String,
+    /// Allowed to run as a program (for a folder: to be entered).
+    pub executable: bool,
 }
 ```
 
@@ -798,6 +806,7 @@ pub struct FileItem {
 | `local_path` | the path on disk, if it is a local file | `/home/ben/Photos/cat.jpg` |
 | `orig_path` | for items in the Trash: where they came from | `/home/ben/Photos/cat.jpg` |
 | `type_desc` | a human description | `JPEG image` |
+| `executable` | whether you may run it | `false` |
 
 `Option<String>` is how Rust says "maybe a string": it is either `Some("…")` or `None`. There is no `null` in Rust, so a value that might be missing has to say so in its type, and code must handle both cases before using it.
 
@@ -1817,11 +1826,14 @@ self.add_act("trash", |s| s.act_trash());
 self.add_act("view-tiles", |s| s.apply_view(View::Tiles));
 ```
 
-There are 46 window actions. A few with a story:
+There are 51 window actions. A few with a story:
 
 | Action | What it does |
 | --- | --- |
 | `win.new-folder` | asks for a name (suggesting `New Folder`, or `New Folder (2)` if taken), creates it and selects it |
+| `win.new-file` | the same for an empty file |
+| `win.run`, `win.run-in-terminal` | runs the selected program, see [below](#running-programs) |
+| `win.properties` | opens Properties for the selection, or for the folder itself if nothing is selected |
 | `win.rename` | opens the Rename dialog with the name selected up to the extension; selects the renamed file afterwards |
 | `win.trash` | moves the selection to the Trash. In the Trash itself, Delete means delete permanently, so it asks first. |
 | `win.delete` | asks "Delete permanently?" with **Cancel** focused, so pressing Enter by accident is safe |
@@ -1859,15 +1871,17 @@ const VIEW_SHORTCUTS: &[(&str, &str)] = &[
     ("<Control>c", "win.copy"),
     ("<Control>x", "win.cut"),
     ("<Control>v", "win.paste"),
-    ("Delete", "win.trash"),
     ("KP_Delete", "win.trash"),
-    ("<Shift>Delete", "win.delete"),
+    ("Delete", "win.trash"),
     ("<Shift>KP_Delete", "win.delete"),
+    ("<Shift>Delete", "win.delete"),
     ("BackSpace", "win.up"),
+    ("<Alt>KP_Enter", "win.properties"),
+    ("<Alt>Return", "win.properties"),
 ];
 ```
 
-`KP_Delete` is the Delete key on the number pad.
+`KP_Delete` is the Delete key on the number pad. Menus show the last key listed for an action, so the ordinary ones come second.
 
 One more is attached to the filter box only: **Ctrl+Enter** there runs **Search with AI** on what you typed (set up in `init_ai`). The **Keyboard Shortcuts** dialog lists them all from one string, `SHORTCUTS`, in `actions.rs`.
 
@@ -1924,11 +1938,11 @@ fn section(entries: &[(&str, &str)]) -> gio::Menu {
 
 Sections are separated by thin lines. The right-click menu is built fresh each time from what's selected:
 
-* **one folder**: Open, Open in New Window, Open With ▸, Cut, Copy, Paste Into Folder, Copy Path, Rename…, Pin to Pane, Open Terminal Here, Compress ▸, Move to Trash, Delete Permanently…
-* **one file**: the same minus the folder-only items, plus **Extract Here** for archives
+* **one folder**: Open, Open in New Window, Open With ▸, Cut, Copy, Paste Into Folder, Copy Path, Rename…, Create Link, Pin to Pane, Open Terminal Here, Compress ▸, Move to Trash, Delete Permanently…, Properties…
+* **one file**: the same minus the folder-only items, plus **Extract Here** for archives and **Run** and **Run in Terminal** for programs
 * **several items**: no Rename, no Open With
-* **in the Trash**: just Restore and Delete Permanently…
-* **empty space**: New Folder…, Paste, Open Terminal Here, the sort options, Select All, Show Hidden Files, Pin Folder to Pane
+* **in the Trash**: just Restore, Delete Permanently… and Properties…
+* **empty space**: New Folder…, New File…, Paste, Open Terminal Here, the sort options, Select All, Show Hidden Files, Pin Folder to Pane, Properties…
 
 Local files and folders also get an **Ask AI** submenu (Summarize, Explain and Tidy Up for a folder; Smart Rename… for anything selected), from the same `ask_menu` as the header button. The ☰ menu has **Search with AI…** and **AI Settings…** in a section of their own.
 
@@ -1938,13 +1952,38 @@ Local files and folders also get an **Ask AI** submenu (Summarize, Explain and T
 
 Compress only appears when every selected item is a local file, because the archive code works with ordinary paths, not network locations.
 
-**Open With** lists up to 12 apps, the recommended ones for that file type first, and never Rusty itself:
+The menu opens to the right of the pointer, with submenus flying out, so GTK can move a tall one up to fit the screen. It opens a moment after the click, once GTK is idle: that's when it adds the lines between sections, and a menu measured before that comes out too short.
+
+**Open With** lists up to 12 apps from `apps_for` in `integration.rs`, the recommended ones for that file type first, and never Rusty itself:
 
 ```rust
     let candidates = gio::AppInfo::recommended_for_type(ctype).into_iter().chain(gio::AppInfo::all_for_type(ctype));
 ```
 
 `.chain(…)` joins two lists end to end without copying them. A `HashSet` of ids already added skips apps that appear in both.
+
+### Running programs
+
+Opening an AppImage or a program runs it. `runs` in `launch.rs` decides from the name and content type what a file is: an `AppImage`, a `Program`, or a `Script`. Scripts open as text like any other file, and offer **Run** in the menu once they're allowed to run.
+
+Linux only runs files marked **executable**, and downloads never are. For those, Rusty asks **Run this program?** first, and **Allow and Run** marks the file. `start` then runs it in its own folder and its own process group, so it carries on when Rusty closes:
+
+```rust
+    let mut c = Command::new(path);
+    c.stdin(Stdio::null()).process_group(0);
+```
+
+An AppImage is one file holding a whole app. It normally mounts itself as a drive with **FUSE**, and the older ones need `libfuse.so.2` for that, which newer systems don't come with. `can_mount` checks for both. Without them, Rusty sets `APPIMAGE_EXTRACT_AND_RUN`, which has the AppImage unpack itself to a temporary folder instead.
+
+A program that stops with an error within ten seconds gets a message pointing to **Run in Terminal**, which shows what it printed.
+
+### Properties
+
+`properties.rs` reads what a listing doesn't have (owner, permissions, other dates) and `window/properties.rs` shows it. Changes only happen on **Save**, which is greyed out until something differs.
+
+Permissions are nine bits: read, write and run, for the owner, the group and everyone else. `change` works out the new ones from what was picked, and leaves the rest as they were. Letting someone view a folder also lets them enter it, and ticking **Allow running this file as a program** applies to everyone who can read the file. `set_mode` reads the bits back afterwards, because some drives (FAT, some network shares) accept the change and ignore it.
+
+What a folder holds is counted on a worker thread, with the numbers growing as it goes. The count doesn't follow links or leave the drive, and closing the window stops it.
 
 ---
 
@@ -2949,6 +2988,7 @@ You copy `holiday.jpg` and `notes.txt` in Thunar, open `~/Documents` in Rusty, a
 | Risk | What Rusty does |
 | --- | --- |
 | Overwriting a file by pasting or extracting | Never overwrites. `unique_child` picks a free name (`report (2).pdf`, `report (copy).pdf`); archives always extract into a new folder. |
+| Running a program by accident | A file that isn't allowed to run yet, such as a new download, asks first. Scripts open as text. |
 | Deleting by accident | Delete moves to the Trash. Permanent delete always asks, with **Cancel** focused. Empty Trash asks. |
 | Pasting a folder into itself | Refused with a message before any copying starts. |
 | Moving a folder to another drive failing half-way | The original is only deleted after the copy fully succeeds. |
@@ -3004,6 +3044,10 @@ mod tests {
 | --- | --- | --- |
 | `split_ext_cases` | `fileops.rs` | extensions, double extensions, dotfiles |
 | `natural_order` | `fileops.rs` | `File1`, `file2`, `file10` in that order |
+| `links_never_replace_anything` | `fileops.rs` | Create Link picks a free name |
+| `what_runs`, `running_is_for_those_who_can_read`, `runs_and_explains` | `launch.rs` | what counts as a program; running one, and the reasons it can fail |
+| `changes_only_what_was_asked`, `names_what_a_mode_allows`, `counts_without_following_links` | `properties.rs` | permission changes; counting a folder |
+| `sizes_with_every_byte` | `window/properties.rs` | sizes in full |
 | `zip_roundtrip`, `tar_gz_roundtrip` | `archive.rs` | compress a folder tree and a file, extract it, compare every file's contents |
 | `names` | `archive.rs` | archive names for one or several items; what counts as extractable |
 | `earlier_file_managers_come_back`, `earlier_xfce_helper_comes_back` | `integration.rs` | switching the default on and off keeps everything else in `mimeapps.list` and `helpers.rc` |
@@ -3033,7 +3077,7 @@ mod tests {
 
 One test, `embeds_by_meaning`, is marked `#[ignore]`: it needs the downloaded model, so `cargo test` skips it. Run it with `cargo test -- --ignored embeds_by_meaning`.
 
-The archive, plan, index and chats tests write real files into a temporary folder and delete them afterwards. Nothing else touches your disk, and no test calls a real AI.
+The archive, launch, properties, plan, index and chats tests write real files into a temporary folder and delete them afterwards. Nothing else touches your disk, and no test calls a real AI.
 
 `cargo clippy --all-targets` runs **Clippy**, Rust's linter, which points out code that works but could be simpler or is a common source of bugs. The code is kept Clippy-clean.
 

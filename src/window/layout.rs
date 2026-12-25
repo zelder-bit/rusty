@@ -291,9 +291,14 @@ fn file_views(main: &gtk::Box, weak: &Weak<Win>) -> FileViews {
     view_stack.add_named(&empty, Some("empty"));
     main.append(&view_stack);
 
-    let ctx_popover = gtk::PopoverMenu::from_model(None::<&gio::MenuModel>);
+    let ctx_popover = gtk::PopoverMenu::from_model_full(&gio::Menu::new(), gtk::PopoverMenuFlags::NESTED);
     ctx_popover.set_has_arrow(false);
-    ctx_popover.set_halign(gtk::Align::Start);
+    // Its corner at the pointer. Opening to the right rather than below lets
+    // GTK move a tall menu up to fit the screen, instead of cutting it off.
+    // Submenus fly out: sliding in, a short one would leave part of the
+    // window unpainted (black without a compositor).
+    ctx_popover.set_position(gtk::PositionType::Right);
+    ctx_popover.set_valign(gtk::Align::Start);
     ctx_popover.set_parent(&view_stack);
 
     FileViews { store, filter, selection, grid, details, sort_cols, sort_probe, view_stack, empty, ctx_popover }

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub const ATTRS: &str = "standard::name,standard::display-name,standard::type,standard::size,\
 standard::is-hidden,standard::is-backup,standard::icon,standard::symbolic-icon,\
 standard::content-type,standard::fast-content-type,standard::target-uri,time::modified,\
-thumbnail::path,trash::orig-path";
+thumbnail::path,trash::orig-path,access::can-execute";
 
 /// One entry of a folder listing. Plain data so it can be built off-thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +28,8 @@ pub struct FileItem {
     pub local_path: Option<PathBuf>,
     pub orig_path: Option<PathBuf>,
     pub type_desc: String,
+    /// Allowed to run as a program (for a folder: to be entered).
+    pub executable: bool,
 }
 
 impl FileItem {
@@ -66,6 +68,7 @@ impl FileItem {
             thumb_path: bytes_attr("thumbnail::path"),
             local_path: file.path(),
             orig_path: bytes_attr("trash::orig-path"),
+            executable: info.boolean("access::can-execute"),
         }
     }
 
@@ -123,7 +126,7 @@ const CODE: &[&str] = &["x-python", "javascript", "x-csrc", "x-chdr", "x-c++", "
     "x-shellscript", "json", "xml", "x-ruby", "x-php", "html", "css", "x-perl", "yaml", "x-sql",
     "x-makefile", "x-cmake", "typescript", "x-lua", "toml"];
 const EXEC: &[&str] = &["application/x-executable", "application/x-sharedlib", "application/x-pie-executable",
-    "application/x-desktop", "application/vnd.appimage"];
+    "application/x-desktop", "application/vnd.appimage", "application/x-iso9660-appimage"];
 
 /// What a file is, for colouring tiles. `css_class()` matches data/style.css.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -389,6 +392,20 @@ pub fn paste(sources: Vec<String>, dest: String, mv: bool) -> Vec<String> {
     errors
 }
 
+/// Make a link to each of `paths` next to it: "Link to notes.txt".
+pub fn link(paths: Vec<PathBuf>) -> Vec<String> {
+    let mut errors = vec![];
+    for path in paths {
+        let src = gio::File::for_path(&path);
+        let Some(folder) = src.parent() else { continue };
+        let link = unique_child(&folder, &format!("Link to {}", base(&src)), false);
+        if let Err(e) = link.make_symbolic_link(&path, gio::Cancellable::NONE) {
+            errors.push(format!("{}: {}", base(&src), e.message()));
+        }
+    }
+    errors
+}
+
 pub fn trash(uris: Vec<String>) -> Vec<String> {
     uris.iter()
         .filter_map(|u| {
@@ -479,6 +496,16 @@ mod tests {
         assert_eq!(split_ext(".bashrc"), (".bashrc", ""));
         assert_eq!(split_ext("README"), ("README", ""));
         assert_eq!(split_ext(".tar.gz"), (".tar", ".gz"));
+    }
+
+    #[test]
+    fn links_never_replace_anything() {
+        let dir = std::env::temp_dir().join(format!("rusty-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        assert!(link(vec![dir.join("a.txt")]).is_empty() && link(vec![dir.join("a.txt")]).is_empty());
+        assert_eq!(std::fs::read_link(dir.join("Link to a (2).txt")).unwrap(), dir.join("a.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

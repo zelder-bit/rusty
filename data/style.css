@@ -199,7 +199,7 @@ columnview.details > listview > row:selected .dim { color: rgba(255,255,255,0.85
   padding: 6px 28px; border-top: 1px solid @@border@@;
 }
 .picker-bar { padding: 10px 28px 14px 28px; border-top: 1px solid @@border@@; }
-.picker-bar button:disabled { opacity: 0.45; }
+.picker-bar button:disabled, window.rusty-dialog button:disabled { opacity: 0.45; }
 .banner {
   background: @rusty_accent; color: white;
   padding: 10px 18px; font-weight: 600;
@@ -277,6 +277,10 @@ window.rusty-dialog.ai-dialog list.ai-results > row:hover .dialog-body,
 window.rusty-dialog.ai-dialog list.ai-results > row:selected .dialog-body { color: white; opacity: 0.85; }
 window.rusty-dialog.ai-dialog .ai-reason { font-size: 0.9em; }
 window.rusty-dialog.ai-dialog .ai-note { font-size: 0.9em; }
+window.rusty-dialog .properties-heading { padding: 0; }
+/* The theme's own outline all but disappears on dark modes */
+window.rusty-dialog checkbutton check { border: 1px solid @@fg_dim@@; }
+window.rusty-dialog checkbutton:disabled { opacity: 0.45; }
 .searchbar button.ai-search { border-radius: 0; margin-left: 6px; box-shadow: none; }
 
 scrollbar slider { border-radius: 0; min-width: 6px; min-height: 6px; background: @@fg_dim@@; }
