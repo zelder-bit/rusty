@@ -7,8 +7,8 @@
 //! `listing` (loading, sorting, filter and status bar), `banner`, `views`
 //! (tiles, details list, thumbnails, drag source), `pane` (sidebar),
 //! `personalize` (accent/mode popover), `chats` (the recent chats panel),
-//! `menus`, `actions`, `clipboard`, `ai`, `smart_drop` and `picker` (the
-//! window as an open or save dialog).
+//! `menus`, `actions`, `clipboard`, `launch` (running programs), `properties`,
+//! `ai`, `smart_drop` and `picker` (the window as an open or save dialog).
 
 mod actions;
 mod app_actions;
@@ -17,6 +17,7 @@ mod ai_settings;
 mod banner;
 mod chats;
 mod clipboard;
+mod launch;
 mod layout;
 mod listing;
 mod menus;
@@ -24,6 +25,7 @@ mod navigation;
 mod pane;
 mod personalize;
 pub mod picker;
+mod properties;
 mod signals;
 mod smart_drop;
 mod updates;

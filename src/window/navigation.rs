@@ -43,6 +43,7 @@ impl Win {
         let trash = cur.uri_scheme().as_deref() == Some("trash");
         set("empty-trash", trash);
         set("new-folder", !trash);
+        set("new-file", !trash);
     }
 
     /// Move one step through history: pop from one stack, push the current folder on the other.

@@ -2,6 +2,7 @@
 
 use super::{Select, Win, item_of};
 use crate::fileops::FileItem;
+use crate::launch::Runs;
 use crate::settings::View;
 use crate::shared;
 
@@ -243,6 +244,10 @@ impl Win {
             self.activate_in_picker(it);
             return;
         }
+        if let (None, Some((kind @ (Runs::AppImage | Runs::Program), path))) = (&app, self.runnable(it)) {
+            self.run_item(it, kind, path);
+            return;
+        }
         let ctx = WidgetExt::display(&self.window).app_launch_context();
         let r = match app {
             Some(a) => a.launch(&[it.location()], Some(&ctx)),
@@ -269,6 +274,13 @@ impl Win {
         };
         self.ctx_popover.set_menu_model(Some(&model));
         self.ctx_popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        self.ctx_popover.popup();
+        // GTK adds the lines between sections once it's idle. Opening the menu
+        // before that makes it too short by their height, hiding the last item.
+        let menu = self.ctx_popover.clone();
+        glib::idle_add_local_once(move || {
+            if menu.parent().is_some() {
+                menu.popup();
+            }
+        });
     }
 }

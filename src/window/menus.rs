@@ -3,7 +3,10 @@
 use super::*;
 use crate::archive::{self, Format};
 use crate::integration;
+use crate::launch::Runs;
 use crate::settings::SortKey;
+
+const PROPERTIES: (&str, &str) = ("Properties…", "win.properties");
 
 /// A menu section from (label, detailed action) pairs.
 fn section(entries: &[(&str, &str)]) -> gio::Menu {
@@ -46,24 +49,17 @@ pub(super) fn main_menu() -> gio::Menu {
     m
 }
 
-/// Up to 12 apps that can open `ctype`, recommended ones first, Rusty excluded.
+/// Up to 12 apps that can open `ctype`.
 fn open_with_menu(ctype: &str) -> Option<gio::Menu> {
+    let found = integration::apps_for(ctype);
     let apps = gio::Menu::new();
-    let mut seen = HashSet::new();
-    let candidates = gio::AppInfo::recommended_for_type(ctype).into_iter().chain(gio::AppInfo::all_for_type(ctype));
-    for app in candidates {
+    for app in found.iter().take(12) {
         let Some(id) = app.id() else { continue };
-        if id == integration::DESKTOP_ID || !seen.insert(id.to_string()) {
-            continue;
-        }
         let mi = gio::MenuItem::new(Some(&app.display_name()), None);
         mi.set_action_and_target_value(Some("win.open-with"), Some(&id.to_variant()));
         apps.append_item(&mi);
-        if seen.len() >= 12 {
-            break;
-        }
     }
-    (!seen.is_empty()).then_some(apps)
+    (!found.is_empty()).then_some(apps)
 }
 
 /// "Open Directory In ▸ <editor>" for the installed text and code editors,
@@ -93,12 +89,20 @@ impl Win {
         }
         if self.in_trash() {
             m.append_section(None, &section(&[("Restore", "win.restore"), ("Delete Permanently…", "win.delete")]));
+            m.append_section(None, &section(&[PROPERTIES]));
             return m;
         }
         let single = (items.len() == 1).then(|| &items[0]);
         let single_dir = single.is_some_and(|i| i.is_dir);
 
-        let open = section(&[("Open", "win.open")]);
+        // Opening a program runs it. A script opens as text, and only offers
+        // to run once it's allowed to (Properties, or Run on a program, does that).
+        let open = match single.and_then(|i| Some((self.runnable(i)?.0, i.executable))) {
+            Some((Runs::Script, true)) => section(&[("Open", "win.open"), ("Run", "win.run"), ("Run in Terminal", "win.run-in-terminal")]),
+            Some((Runs::AppImage | Runs::Program, true)) => section(&[("Run", "win.run"), ("Run in Terminal", "win.run-in-terminal")]),
+            Some((Runs::AppImage | Runs::Program, false)) => section(&[("Run…", "win.run")]),
+            _ => section(&[("Open", "win.open")]),
+        };
         if let Some(it) = single {
             if it.is_dir {
                 open.append(Some("Open in New Window"), Some("win.open-new-window"));
@@ -118,6 +122,9 @@ impl Win {
         if single.is_some() {
             edit.append(Some("Rename…"), Some("win.rename"));
         }
+        if items.iter().all(|i| i.local_path.is_some()) {
+            edit.append(Some("Create Link"), Some("win.create-link"));
+        }
         m.append_section(None, &edit);
 
         if single_dir {
@@ -133,7 +140,7 @@ impl Win {
             m.append_section(None, &here);
         }
 
-        if items.iter().all(|i| i.local_path.is_some()) {
+        if items.iter().all(|i| i.local_path.is_some()) && !items.is_empty() {
             let formats = gio::Menu::new();
             for f in Format::ALL {
                 formats.append(Some(f.label()), Some(&format!("win.compress::{}", f.id())));
@@ -144,16 +151,12 @@ impl Win {
                 arch.append(Some("Extract Here"), Some("win.extract"));
                 arch.append(Some("Extract To…"), Some("win.extract-to"));
             }
+            arch.append_submenu(Some("Ask AI"), &super::ai::ask_menu(true, single_dir));
             m.append_section(None, &arch);
         }
 
-        if items.iter().all(|i| i.local_path.is_some()) && !items.is_empty() {
-            let ai = gio::Menu::new();
-            ai.append_submenu(Some("Ask AI"), &super::ai::ask_menu(true, single_dir));
-            m.append_section(None, &ai);
-        }
-
         m.append_section(None, &section(&[("Move to Trash", "win.trash"), ("Delete Permanently…", "win.delete")]));
+        m.append_section(None, &section(&[PROPERTIES]));
         m
     }
 
@@ -171,6 +174,7 @@ impl Win {
         }
         let here = section(&[
             ("New Folder…", "win.new-folder"),
+            ("New File…", "win.new-file"),
             ("Paste", "win.paste"),
             ("Open Terminal Here", "win.open-terminal"),
         ]);
@@ -191,6 +195,7 @@ impl Win {
             ai.append_submenu(Some("Ask AI"), &super::ai::ask_menu(false, true));
             m.append_section(None, &ai);
         }
+        m.append_section(None, &section(&[PROPERTIES]));
         m
     }
 }

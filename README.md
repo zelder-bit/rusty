@@ -16,7 +16,9 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 - **Tiles and details**: tiles coloured by file type with image thumbnails; a details list you sort by clicking its headers
 - **Pane**: your folders, Trash, pinned folders (shared with Thunar), drives with mount and eject
 - **Header bar**: back, forward, up, home, reload, new folder, terminal here and **Ask AI**
-- **File work**: copy, cut and paste (Thunar-compatible clipboard), drag and drop, rename, Trash and restore, compress to .zip or .tar.gz, and extract .zip, .7z, .tar (plain, .gz, .xz, .bz2, .zst) and single .gz, .xz, .bz2 or .zst files, with Extract Here or Extract To… in the right-click menu
+- **File work**: copy, cut and paste (Thunar-compatible clipboard), drag and drop, rename, new files, links, Trash and restore, compress to .zip or .tar.gz, and extract .zip, .7z, .tar (plain, .gz, .xz, .bz2, .zst) and single .gz, .xz, .bz2 or .zst files, with Extract Here or Extract To… in the right-click menu
+- **Properties** (Alt+Enter): size, dates, what a folder holds, the app a type opens with, and permissions, including **Allow running this file as a program**
+- **Run AppImages and programs** by opening them. Rusty asks before allowing a new download to run, and AppImages start even without FUSE set up. Scripts open as text, with **Run** and **Run in Terminal** in the right-click menu
 - **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`)
 - **Personalize**: an accent colour and seven modes: System theme, Light, Dark, Aero, Blocks, Retro and Bubble Wrap
 - **XFCE integration**: shows up in *Default Applications*, and opens for "Show in folder" from Firefox, Chromium and Flatpak apps
@@ -79,6 +81,7 @@ Your GTK theme's colours only apply if it ships a `gtk-4.0` folder (Greybird doe
 | Keys | Action |
 | --- | --- |
 | Enter | Open |
+| Alt+Enter | Properties |
 | Backspace, Alt+Up | Parent folder |
 | Alt+Left / Alt+Right | Back / forward |
 | Alt+Home | Home folder |

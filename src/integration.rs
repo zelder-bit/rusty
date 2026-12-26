@@ -61,6 +61,13 @@ pub fn remove_bookmark(folder: &gio::File) {
 
 // ---------- default file manager ----------
 
+/// The apps that can open `ctype`, recommended ones first, Rusty excluded.
+pub fn apps_for(ctype: &str) -> Vec<gio::AppInfo> {
+    let mut seen = std::collections::HashSet::new();
+    let candidates = gio::AppInfo::recommended_for_type(ctype).into_iter().chain(gio::AppInfo::all_for_type(ctype));
+    candidates.filter(|a| a.id().is_some_and(|id| id != DESKTOP_ID && seen.insert(id.to_string()))).collect()
+}
+
 pub fn app_by_id(id: &str) -> Option<gio::AppInfo> {
     gio::AppInfo::all().into_iter().find(|a| a.id().as_deref() == Some(id))
 }

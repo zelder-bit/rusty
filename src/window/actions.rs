@@ -19,23 +19,27 @@ Alt+Left / Alt+Right  back / forward (mouse side buttons too)\n\
 Ctrl+L  type a location    ·    Ctrl+F or just start typing  filter\n\
 Ctrl+Enter in the filter  search with AI\n\
 Ctrl+C / Ctrl+X / Ctrl+V  copy / cut / paste\n\
-F2  rename    ·    Delete  trash    ·    Shift+Delete  delete\n\
+F2  rename    ·    Alt+Enter  properties\n\
+Delete  trash    ·    Shift+Delete  delete\n\
 Ctrl+Shift+N  new folder    ·    Ctrl+N  new window    ·    Ctrl+W  close\n\
 Ctrl+H  hidden files    ·    Ctrl+1 / Ctrl+2  tiles / details\n\
 Ctrl+D  pin folder to pane    ·    F4  terminal here    ·    F5  reload\n\
 Ctrl+Shift+A  recent chats (files your coding agents touched)";
 
 /// Keys handled only while the file view has focus, so they don't steal
-/// Ctrl+C / Delete / Backspace from the location and search entries.
+/// Ctrl+C / Delete / Backspace from the location and search entries. Menus
+/// show the last of an action's keys, so the number pad's come first.
 const VIEW_SHORTCUTS: &[(&str, &str)] = &[
     ("<Control>c", "win.copy"),
     ("<Control>x", "win.cut"),
     ("<Control>v", "win.paste"),
-    ("Delete", "win.trash"),
     ("KP_Delete", "win.trash"),
-    ("<Shift>Delete", "win.delete"),
+    ("Delete", "win.trash"),
     ("<Shift>KP_Delete", "win.delete"),
+    ("<Shift>Delete", "win.delete"),
     ("BackSpace", "win.up"),
+    ("<Alt>KP_Enter", "win.properties"),
+    ("<Alt>Return", "win.properties"),
 ];
 
 impl Win {
@@ -81,8 +85,16 @@ impl Win {
             }
         });
         self.add_act("new-window", |s| new_window(&s.app, Some(s.cur()), Select::none()));
-        self.add_act("new-folder", |s| s.act_new_folder());
+        self.add_act("new-folder", |s| s.act_new(true));
+        self.add_act("new-file", |s| s.act_new(false));
         self.add_act("open", |s| s.act_open());
+        self.add_act("run", |s| {
+            if let Some((it, kind, path)) = s.selected_runnable() {
+                s.run_item(&it, kind, path);
+            }
+        });
+        self.add_act("run-in-terminal", |s| s.act_run_in_terminal());
+        self.add_act("properties", |s| s.act_properties());
         self.add_act("open-new-window", |s| {
             for it in s.selected_items().into_iter().filter(|i| i.is_dir) {
                 new_window(&s.app, Some(it.location()), Select::none());
@@ -114,6 +126,11 @@ impl Win {
             s.show_banner("Path copied", false);
         });
         self.add_act("rename", |s| s.act_rename());
+        self.add_act("create-link", |s| {
+            let paths: Vec<PathBuf> = s.selected_items().into_iter().filter_map(|i| i.local_path).collect();
+            let msg = format!("Created {}", plural(paths.len(), "link"));
+            s.run_op(move || fileops::link(paths), msg, Select::Keep);
+        });
         self.add_act("trash", |s| s.act_trash());
         self.add_act("delete", |s| s.act_delete());
         self.add_act("restore", |s| {
@@ -229,26 +246,36 @@ impl Win {
         }
     }
 
-    fn act_new_folder(self: &Rc<Self>) {
+    /// Ask for a name, then make an empty folder or file with it here.
+    fn act_new(self: &Rc<Self>, folder: bool) {
         let cur = self.cur();
-        let suggested = file_name(&fileops::unique_child(&cur, "New Folder", false)).unwrap_or_else(|| "New Folder".into());
+        let (title, name) = if folder { ("New folder", "New Folder") } else { ("New file", "New File.txt") };
+        let suggested = file_name(&fileops::unique_child(&cur, name, false)).unwrap_or_else(|| name.into());
         let w = self.weak();
         dialog::show(
             &self.window,
             DialogSpec {
-                title: "New folder",
+                title,
                 entry_text: Some(&suggested),
                 ok_label: "Create",
+                select_stem: !folder,
                 ..Default::default()
             },
             move |name| {
                 let Some(s) = w.upgrade() else { return };
                 let name = name.trim().to_string();
                 if name.is_empty() || name.contains('/') {
-                    s.show_banner("That isn't a valid folder name", true);
+                    s.show_banner("That isn't a valid name", true);
                     return;
                 }
-                match cur.child(&name).make_directory(gio::Cancellable::NONE) {
+                let new = cur.child(&name);
+                let made = if folder {
+                    new.make_directory(gio::Cancellable::NONE)
+                } else {
+                    // Fails if there is one already, rather than emptying it.
+                    new.create(gio::FileCreateFlags::NONE, gio::Cancellable::NONE).map(|_| ())
+                };
+                match made {
                     Ok(()) => s.load(Select::one(name)),
                     Err(e) => s.show_banner(e.message(), true),
                 }
