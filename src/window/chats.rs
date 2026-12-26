@@ -1,9 +1,9 @@
 //! The "Recent chats" panel: files and folders that coding agents touched in
 //! their recent sessions, floating just right of the pane. Each chat can be
-//! resumed in a terminal; each file can be shown in Rusty or opened.
+//! resumed in a terminal or its app; each file can be shown in Rusty or opened.
 
 use super::*;
-use crate::chats::{self, Chat, Mention};
+use crate::chats::{self, Chat, Mention, Resume};
 
 type MenuFn = Box<dyn Fn(&Rc<Win>)>;
 
@@ -155,7 +155,7 @@ impl Win {
 
     fn fill_chats(self: &Rc<Self>, list: Vec<Chat>) {
         if list.is_empty() {
-            self.chats_note("No files mentioned in the last 30 days of Claude Code or OpenCode chats. Files an agent reads or edits will show up here.");
+            self.chats_note("No files mentioned in the last 30 days of Claude Code, OpenCode or T3 chats. Files an agent reads or edits will show up here.");
             return;
         }
         clear_box(&self.chats_list);
@@ -183,7 +183,7 @@ impl Win {
         title.set_tooltip_text(Some(&chat.title));
         let place = chat.cwd.as_deref().map(tilde).unwrap_or_default();
         let meta = gtk::Label::builder()
-            .label(format!("{} · {}", chat.harness().name(), ago(chat.updated)))
+            .label(format!("{} · {}", chat.label(), ago(chat.updated)))
             .xalign(0.0)
             .ellipsize(pango::EllipsizeMode::End)
             .build();
@@ -203,7 +203,7 @@ impl Win {
         let resume = gtk::Button::builder()
             .label("Resume")
             .valign(gtk::Align::Start)
-            .tooltip_text(format!("Continue this chat in a terminal ({})", chat.harness().name()))
+            .tooltip_text(format!("Continue this chat ({})", chat.label()))
             .build();
         resume.add_css_class("chat-resume");
         let w = self.weak();
@@ -389,9 +389,20 @@ impl Win {
 
     fn resume_chat(&self, chat: &Chat) {
         let dir = chat.cwd.clone().filter(|d| d.is_dir()).unwrap_or_else(glib::home_dir);
-        let r = chat.harness().resume_command(chat).and_then(|argv| crate::desktop::run_in_terminal(&dir, &argv));
+        let terminal = |argv: Vec<String>| crate::desktop::run_in_terminal(&dir, &argv).map(|()| "a terminal");
+        let r = chat.harness().resume(chat).and_then(|r| match r {
+            Resume::Terminal(argv) => terminal(argv),
+            Resume::App { link, scheme, app, in_terminal } => match (gio::AppInfo::default_for_uri_scheme(scheme), in_terminal) {
+                (Some(info), _) => info
+                    .launch_uris(&[link.as_str()], gio::AppLaunchContext::NONE)
+                    .map(|()| app)
+                    .map_err(|e| format!("Couldn't open {app}: {e}")),
+                (None, Some(argv)) => terminal(argv),
+                (None, None) => Err(format!("Install the {app} desktop app to continue this chat")),
+            },
+        });
         match r {
-            Ok(()) => self.show_banner(&format!("Resuming “{}” in a terminal", chat.title), false),
+            Ok(place) => self.show_banner(&format!("Resuming “{}” in {place}", chat.title), false),
             Err(e) => self.show_banner(&e, true),
         }
     }

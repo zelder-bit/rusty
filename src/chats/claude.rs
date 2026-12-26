@@ -1,6 +1,6 @@
 //! Claude Code's session logs.
 
-use super::{Chat, Collector, Harness, MAX_AGE, find_program, home, shorten, unix};
+use super::{Chat, Collector, Harness, MAX_AGE, Resume, find_program, home, shorten, unix};
 
 use gtk::glib;
 
@@ -105,11 +105,11 @@ impl Harness for ClaudeCode {
         Self::recent_in(&Self::projects_dir(), max, cutoff, guard.get_or_insert_with(HashMap::new))
     }
 
-    fn resume_command(&self, chat: &Chat) -> Result<Vec<String>, String> {
+    fn resume(&self, chat: &Chat) -> Result<Resume, String> {
         let h = home();
         let extra = [h.join(".local/bin"), h.join(".claude/local"), h.join(".npm-global/bin"), h.join("bin"), PathBuf::from("/usr/local/bin")];
         let bin = find_program("claude", &extra).ok_or("Couldn't find the claude command. Is Claude Code installed?")?;
-        Ok(vec![bin.to_string_lossy().into_owned(), "--resume".into(), chat.id.clone()])
+        Ok(Resume::Terminal(vec![bin.to_string_lossy().into_owned(), "--resume".into(), chat.id.clone()]))
     }
 }
 
@@ -225,6 +225,8 @@ pub fn parse_claude_log(path: &Path, skip_under: &Path) -> Option<Chat> {
         cwd,
         updated,
         mentions: found.into_mentions(),
+        sessions: vec![],
+        hidden: false,
     })
 }
 

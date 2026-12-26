@@ -108,7 +108,8 @@ rusty/
 │   ├── chats/              Recent chats: what coding agents touched
 │   │   ├── mod.rs          the Chat model, the Harness trait, shared helpers
 │   │   ├── claude.rs       Claude Code's session logs
-│   │   └── opencode.rs     OpenCode's session database
+│   │   ├── opencode.rs     OpenCode's session database
+│   │   └── t3.rs           T3 Code's chat history
 │   ├── ai/                 AI actions, without any GTK widgets
 │   │   ├── mod.rs          the Provider trait, choosing a provider, reading JSON replies
 │   │   ├── cli.rs          running Claude Code, OpenCode, Codex or Gemini CLI safely
@@ -2627,13 +2628,13 @@ pub trait Harness: Sync {
     /// The most recent sessions that mention files, newest first.
     fn recent(&self, max: usize) -> Vec<Chat>;
     /// The command (program, then arguments) that resumes `chat`, or why it can't.
-    fn resume_command(&self, chat: &Chat) -> Result<Vec<String>, String>;
+    fn resume(&self, chat: &Chat) -> Result<Resume, String>;
 }
 
-pub static HARNESSES: &[&dyn Harness] = &[&ClaudeCode, &OpenCode];
+pub static HARNESSES: &[&dyn Harness] = &[&ClaudeCode, &OpenCode, &T3Code];
 ```
 
-A **trait** is a list of methods a type promises to have, like an interface in other languages. Each agent is a type (`ClaudeCode` in `claude.rs`, `OpenCode` in `opencode.rs`) that **implements** the trait with `impl Harness for ClaudeCode { … }`. `&dyn Harness` is "a reference to some type that implements `Harness`, decided while the program runs", so the two different types can sit in one list. The rest of Rusty only ever talks to that list. Supporting another agent means writing one more type and adding it to `HARNESSES`.
+A **trait** is a list of methods a type promises to have, like an interface in other languages. Each agent is a type (`ClaudeCode` in `claude.rs`, `OpenCode` in `opencode.rs`, `T3Code` in `t3.rs`) that **implements** the trait with `impl Harness for ClaudeCode { … }`. `&dyn Harness` is "a reference to some type that implements `Harness`, decided while the program runs", so the different types can sit in one list. The rest of Rusty only ever talks to that list. Supporting another agent means writing one more type and adding it to `HARNESSES`.
 
 `: Sync` says implementations must be safe to use from several threads, because the list is read from worker threads.
 
@@ -2651,6 +2652,11 @@ pub struct Chat {
     pub updated: u64,
     /// Most recent first, each path once.
     pub mentions: Vec<Mention>,
+    /// For an app that runs other agents, the agents' own sessions behind this
+    /// chat, the one in use last. Empty for an agent's own chat.
+    pub sessions: Vec<Session>,
+    /// Archived or deleted in that app: not listed, and neither are `sessions`.
+    pub hidden: bool,
 }
 ```
 
@@ -2692,11 +2698,17 @@ OpenCode keeps its sessions in an SQLite database in `~/.local/share/opencode/`.
 
 As with Claude Code, a chat's date is its last message. OpenCode's own `time_updated` also moves when a chat is only renamed, so it just narrows down which sessions to look at. Tool calls can be in three places, and Rusty reads them all: one row each (`part` or `session_part`), inside the messages for chats that OpenCode 2 converted from 1.x, and inside an `execute` call when the agent ran them from a script (`opencode_call`).
 
+### T3 Code's database
+
+T3 Code is an app that runs other agents, such as OpenCode, Claude Code or Codex. It keeps every chat in its own SQLite database, `~/.t3/userdata/statev2.sqlite`, in the same form whichever agent ran it, so `read_t3_db` covers them all, including agents Rusty has no reader for. It is opened read-only too. These chats are labelled "T3 · OpenCode", "T3 · Codex" and so on.
+
+The agent usually logs the same chat as well, so Rusty would find it twice. T3 records the id of the agent's own session, and `merge` uses it to fold the agent's copy into the T3 one. Chats archived or deleted in T3 are read as `hidden`, so that their agent's copy is left out as well. If T3 changes its database and Rusty can't read it any more, T3's chats show up as their agent's own.
+
 ### The panel
 
 `refresh_chats` reads the logs on a worker thread, with the same generation counter as folder loading ([§10](#loading-a-folder-and-the-generation-counter)): `chats_gen` makes sure a slow, older refresh can't overwrite a newer one.
 
-**Resume** asks the agent's `resume_command` (`claude --resume <id>` or `opencode --session <id>`) and runs it with `desktop::run_in_terminal`:
+**Resume** asks the agent's `resume`. A T3 chat opens in the T3 Code desktop app, through a `t3code://threads/…` link. For the others, or if that app isn't installed, it's a command (`claude --resume <id>` or `opencode --session <id>`) that runs with `desktop::run_in_terminal`:
 
 ```rust
     // sh -c '"$@"; exec "${SHELL:-sh}"' sh PROGRAM ARGS…  (no quoting needed)
@@ -3100,6 +3112,8 @@ mod tests {
 | `reads_opencode_databases` | `chats/opencode.rs` | both OpenCode schemas, skipping subagent sessions |
 | `dates_opencode_chats_by_their_last_message` | `chats/opencode.rs` | a renamed chat keeps its real date and place |
 | `reads_converted_and_code_mode_chats` | `chats/opencode.rs` | files from chats converted from 1.x and from Code Mode scripts |
+| `reads_t3_chats_of_any_agent`, `links_to_t3_chats` | `chats/t3.rs` | T3 chats of several agents, with archived, subagent and old ones left out; the link that opens one |
+| `shows_a_chat_run_by_an_app_once` | `chats/mod.rs` | a chat found in both T3 and its agent is listed once, under T3 |
 | `shortens_on_char_boundaries` | `chats/mod.rs` | long titles are cut without splitting a character |
 | `extracts_json_from_chatter`, `provider_ids_roundtrip` | `ai/mod.rs` | JSON found inside chatty replies; provider ids survive saving |
 | `parses_claude`, `parses_opencode`, `parses_gemini`, `reads_flags_from_help` | `ai/cli.rs` | each CLI's output format, and OpenCode's flags read from its help |
