@@ -214,11 +214,16 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    fn opencode_fixture(dir: &Path, v2: bool) -> PathBuf {
+    /// The clock in OpenCode's milliseconds, on a whole second.
+    fn now_ms() -> i64 {
+        (unix(SystemTime::now()) * 1000) as i64
+    }
+
+    /// `now` is when its chat was last used.
+    fn opencode_fixture(dir: &Path, v2: bool, now: i64) -> PathBuf {
         let db = dir.join(if v2 { "opencode.db" } else { "opencode-v1.db" });
         let _ = fs::remove_file(&db);
         let c = rusqlite::Connection::open(&db).unwrap();
-        let now = (unix(SystemTime::now()) * 1000) as i64;
         let (s, m, p, name_key) = if v2 { ("session_v2", "session_message", "session_part", "name") } else { ("session", "message", "part", "tool") };
         c.execute_batch(&format!(
             "CREATE TABLE {s} (id TEXT, title TEXT, directory TEXT, parent_id TEXT, time_archived INTEGER, time_updated INTEGER);
@@ -244,7 +249,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rusty-chats-oc-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         for v2 in [true, false] {
-            let db = opencode_fixture(&dir, v2);
+            let db = opencode_fixture(&dir, v2, now_ms());
             let chats = read_opencode_db(&db, 10, 0, Path::new("/nope")).unwrap();
             assert_eq!(chats.len(), 1, "v2={v2}: the subagent session is left out");
             let c = &chats[0];
@@ -278,9 +283,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rusty-chats-oc-dates-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         for v2 in [true, false] {
-            let db = opencode_fixture(&dir, v2);
+            let now = now_ms();
+            let db = opencode_fixture(&dir, v2, now);
             let c = rusqlite::Connection::open(&db).unwrap();
-            let now = (unix(SystemTime::now()) * 1000) as i64;
             let day = 86_400_000;
             let read = serde_json::json!({"type":"tool", "name":"read", "tool":"read", "state":{"input":{"filePath":"/w/app/a.rs"}}});
             // Renamed just now, but last used 3 and 40 days ago.
@@ -304,9 +309,9 @@ mod tests {
     fn reads_converted_and_code_mode_chats() {
         let dir = std::env::temp_dir().join(format!("rusty-chats-oc-conv-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let db = opencode_fixture(&dir, true);
+        let now = now_ms();
+        let db = opencode_fixture(&dir, true, now);
         let c = rusqlite::Connection::open(&db).unwrap();
-        let now = (unix(SystemTime::now()) * 1000) as i64;
         // OpenCode 2.x leaves the tool calls of a 1.x session inside its messages.
         let converted = serde_json::json!({"content":[
             {"type":"text", "text":"ok"},
