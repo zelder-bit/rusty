@@ -17,11 +17,13 @@ pub enum Mode {
     Blocks,
     Retro,
     BubbleWrap,
+    Pinball,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 7] = [
+    pub const ALL: [Mode; 8] = [
         Mode::System, Mode::Light, Mode::Dark, Mode::Aero, Mode::Blocks, Mode::Retro, Mode::BubbleWrap,
+        Mode::Pinball,
     ];
 
     pub fn label(self) -> &'static str {
@@ -33,6 +35,7 @@ impl Mode {
             Mode::Blocks => "Blocks",
             Mode::Retro => "Retro",
             Mode::BubbleWrap => "Bubble Wrap",
+            Mode::Pinball => "Pinball",
         }
     }
 
@@ -40,7 +43,7 @@ impl Mode {
     pub fn prefer_dark(self) -> Option<bool> {
         match self {
             Mode::System => None,
-            Mode::Dark | Mode::Blocks => Some(true),
+            Mode::Dark | Mode::Blocks | Mode::Pinball => Some(true),
             Mode::Light | Mode::Aero | Mode::Retro | Mode::BubbleWrap => Some(false),
         }
     }

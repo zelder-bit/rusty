@@ -100,6 +100,8 @@ rusty/
 │   ├── style.rs            builds the CSS for the current mode and accent colour
 │   ├── aero.rs             Aero mode's background picture
 │   ├── blocks.rs           Blocks mode: the pixel font and the generated voxel textures
+│   ├── packing.rs          Bubble Wrap mode's generated art
+│   ├── pinball.rs          Pinball mode's generated art and dot-matrix font
 │   ├── markdown.rs         light Markdown (AI answers) as Pango markup
 │   ├── net.rs              downloads with curl, SHA-256 checksums, job progress
 │   ├── updates.rs          updates: asks GitHub for the latest release and installs it
@@ -147,10 +149,12 @@ rusty/
 │   ├── aero/background.jpg Aero mode's background painting
 │   ├── blocks.css          extra rules for Blocks mode
 │   ├── retro.css           extra rules for Retro mode
+│   ├── bubblewrap.css      extra rules for Bubble Wrap mode
+│   ├── pinball.css         extra rules for Pinball mode
 │   ├── rusty.desktop.in    the menu entry (installed as rusty.desktop)
 │   ├── rusty-helper.desktop.in   the XFCE "preferred file manager" entry
 │   ├── icons/rusty.svg     the rusted-folder app icon
-│   └── fonts/              Pixelify Sans and its licence (OFL.txt), used by Blocks mode
+│   └── fonts/              Pixelify Sans (Blocks mode), the dot-matrix font made from it (Pinball mode) and their licence (OFL.txt)
 └── docs/                   screenshots used by the README
 ```
 
@@ -616,6 +620,8 @@ pub enum Mode {
     Aero,
     Blocks,
     Retro,
+    BubbleWrap,
+    Pinball,
 }
 ```
 
@@ -633,6 +639,8 @@ Using an enum instead of a string means a typo such as `Mode::Areo` is a compile
             Mode::Aero => "Aero",
             Mode::Blocks => "Blocks",
             Mode::Retro => "Retro",
+            Mode::BubbleWrap => "Bubble Wrap",
+            Mode::Pinball => "Pinball",
         }
     }
 ```
@@ -644,8 +652,8 @@ Using an enum instead of a string means a typo such as `Mode::Areo` is a compile
     pub fn prefer_dark(self) -> Option<bool> {
         match self {
             Mode::System => None,
-            Mode::Dark | Mode::Blocks => Some(true),
-            Mode::Light | Mode::Aero | Mode::Retro => Some(false),
+            Mode::Dark | Mode::Blocks | Mode::Pinball => Some(true),
+            Mode::Light | Mode::Aero | Mode::Retro | Mode::BubbleWrap => Some(false),
         }
     }
 ```
@@ -2129,8 +2137,8 @@ The AI results and the AI Settings use `ScrollDialog`, a larger scrollable dialo
 
 The button with four little squares opens the Personalize popover:
 
-* **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In System theme, Light and Dark mode, Theme means your theme's selection colour; Aero, Blocks and Retro bring their own (Aero's sky blue, Blocks' moss green, Retro's navy). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
-* **Mode**: System theme, Light, Dark, Aero, Blocks, Retro.
+* **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In System theme, Light and Dark mode, Theme means your theme's selection colour; the other modes bring their own (Aero's sky blue, Blocks' moss green, Retro's navy, Bubble Wrap's and Pinball's reds). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
+* **Mode**: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap, Pinball.
 * **Use the system title bar** (applies to new windows).
 * **Make Rusty my default file manager**, which calls `integration::make_default` and shows the result in the banner.
 
@@ -2152,7 +2160,7 @@ The button with four little squares opens the Personalize popover:
         }
 ```
 
-Toggle buttons in the same **group** behave like radio buttons: pressing one releases the others. `group.get_or_insert_with(|| t.clone())` makes the first button the group leader, and every later button joins it. `enumerate()` numbers the modes as it goes (0, 1, 2 …), and `row.attach` places button `i` in a `gtk::Grid` at column `i % 3`, row `i / 3`: two rows of three, so the popover stays narrow. Adding a mode to `Mode::ALL` is all it takes to give it a button here. Changing mode also repaints the Theme swatch in every window, since what Theme means depends on the mode.
+Toggle buttons in the same **group** behave like radio buttons: pressing one releases the others. `group.get_or_insert_with(|| t.clone())` makes the first button the group leader, and every later button joins it. `enumerate()` numbers the modes as it goes (0, 1, 2 …), and `row.attach` places button `i` in a `gtk::Grid` at column `i % 3`, row `i / 3`: three to a row, so the popover stays narrow. Adding a mode to `Mode::ALL` is all it takes to give it a button here. Changing mode also repaints the Theme swatch in every window, since what Theme means depends on the mode.
 
 ---
 
@@ -2190,9 +2198,9 @@ Each mode supplies a **palette**:
                 fg_dim: "alpha(@theme_fg_color, 0.6)",
 ```
 
-In **System theme** mode, the "colours" are references to the colours every GTK theme defines (`@theme_bg_color`, `@theme_selected_bg_color` …). So Rusty takes on your theme's background, text and selection colours, whether that's Greybird, Adwaita-dark or a Halloween theme, and follows along when you switch themes in *Settings › Appearance*. Light, Dark, Aero, Blocks and Retro use fixed colours.
+In **System theme** mode, the "colours" are references to the colours every GTK theme defines (`@theme_bg_color`, `@theme_selected_bg_color` …). So Rusty takes on your theme's background, text and selection colours, whether that's Greybird, Adwaita-dark or a Halloween theme, and follows along when you switch themes in *Settings › Appearance*. The other modes use fixed colours.
 
-Each palette also has a `theme_accent`, the colour the **Theme** accent stands for in that mode: your theme's selection colour in System theme, Light and Dark, and the mode's own colour in the other three. It is also put into the CSS as `@@theme_accent@@`, which is how the Theme swatch in Personalize shows exactly the colour choosing it would apply.
+Each palette also has a `theme_accent`, the colour the **Theme** accent stands for in that mode: your theme's selection colour in System theme, Light and Dark, and the mode's own colour in the others. It is also put into the CSS as `@@theme_accent@@`, which is how the Theme swatch in Personalize shows exactly the colour choosing it would apply.
 
 ```rust
 pub fn build_css(accent: &Accent, mode: Mode) -> String {
@@ -2207,6 +2215,8 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Aero => format!("{TEMPLATE}\n{FIXED}\n{AERO}"),
         Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),
         Mode::Retro => format!("{TEMPLATE}\n{FIXED}\n{RETRO}"),
+        Mode::BubbleWrap => format!("{TEMPLATE}\n{FIXED}\n{BUBBLE_WRAP}"),
+        Mode::Pinball => format!("{TEMPLATE}\n{FIXED}\n{PINBALL}"),
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
@@ -2354,6 +2364,25 @@ unsafe extern "C" {
 ```
 
 This declares a C function so Rust can call it. fontconfig is already loaded by GTK, so this adds no dependency. `FcConfigAppFontAddFile` adds a font for **this program only**: nothing is installed in your fonts folder, and other apps never see it. The call is wrapped in `unsafe { … }`, Rust's marker for "the compiler can't check this; the programmer has". The comment above it says why it's fine: the path is a valid, NUL-terminated C string that lives longer than the call.
+
+### Pinball mode: `pinball.rs` and `pinball.css`
+
+Pinball is a 1970s machine: a steel lockdown bar for the toolbar, a cabinet with stencilled stripes for the pane, folders as pop bumpers, files as lamp inserts, and flippers at the bottom of the playfield. Lamps are off until you select something. Then it lights up, with one quick flicker:
+
+```css
+@keyframes lamp {
+  0% { opacity: 0.1; }
+  30% { opacity: 1; }
+  60% { opacity: 0.35; }
+  100% { opacity: 1; }
+}
+```
+
+The glow is painted on `.tile-wrap`, the empty sheet that lies over each tile's colour and under its icon and name, so the text stays put while the lamp flickers. GTK skips the animation when animations are turned off on your desktop.
+
+The bumpers are a single `radial-gradient` in the accent colour, so picking another accent recolours them. `pinball.rs` draws only what CSS can't: the flippers, the star on the bumper caps, the ribs of the lamp lenses, the bulbs round the sign, and the TILT that appears next to error messages. It uses the same cache as Bubble Wrap's art (`packing::write_art`).
+
+The folder name is on a dot-matrix display. Its font is Pixelify Sans with every pixel turned into a round dot, made by `data/fonts/dotmatrix.py`; you only need that script to rebuild the font.
 
 ---
 
@@ -3055,6 +3084,7 @@ mod tests {
 | `reads_old_and_partial_files` | `settings.rs` | old and partial settings files load; bad accents are rejected |
 | `roundtrip` | `settings.rs` | settings survive saving and loading |
 | `no_tokens_left` | `style.rs` | every mode's CSS has all its `@@tokens@@` filled in |
+| `stylesheet_and_art_agree` | `pinball.rs` | Pinball's stylesheet and its drawn pictures match up |
 | `theme_swatch_previews_the_applied_accent` | `style.rs` | the "Theme" accent swatch shows the colour picking it applies, in every mode |
 | `parses_clipboard_formats` | `window/clipboard.rs` | both clipboard formats, `cut` vs `copy`, comments |
 | `textures_have_the_right_size` | `blocks.rs` | every generated texture has the right number of pixels |
