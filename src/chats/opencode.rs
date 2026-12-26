@@ -1,6 +1,6 @@
 //! OpenCode's session database.
 
-use super::{Chat, Collector, Harness, MAX_AGE, OPENCODE, find_program, home, shorten, unix};
+use super::{Chat, Collector, Harness, MAX_AGE, OPENCODE, Resume, find_program, home, shorten, unix};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -163,6 +163,8 @@ pub fn read_opencode_db(db: &Path, max: usize, since_ms: i64, skip_under: &Path)
             // OpenCode stores milliseconds.
             updated: (updated / 1000).max(0) as u64,
             mentions,
+            sessions: vec![],
+            hidden: false,
         });
     }
     Ok(chats)
@@ -198,11 +200,11 @@ impl Harness for OpenCode {
         chats
     }
 
-    fn resume_command(&self, chat: &Chat) -> Result<Vec<String>, String> {
+    fn resume(&self, chat: &Chat) -> Result<Resume, String> {
         let h = home();
         let extra = [h.join(".opencode/bin"), h.join(".local/bin"), h.join(".bun/bin"), h.join(".npm-global/bin"), h.join("bin"), PathBuf::from("/usr/local/bin")];
         let bin = find_program("opencode", &extra).ok_or("Couldn't find the opencode command. Is OpenCode installed?")?;
-        Ok(vec![bin.to_string_lossy().into_owned(), "--session".into(), chat.id.clone()])
+        Ok(Resume::Terminal(vec![bin.to_string_lossy().into_owned(), "--session".into(), chat.id.clone()]))
     }
 }
 

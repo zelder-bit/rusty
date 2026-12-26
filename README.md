@@ -30,7 +30,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 
 ![Recent chats](docs/screenshot-chats.png)
 
-Files your coding agents (Claude Code, OpenCode) read or changed in the last 30 days, by chat. Click a file to show it; **Resume** reopens the chat in a terminal. Pane › Agents, or `Ctrl+Shift+A`.
+Files your coding agents (Claude Code, OpenCode, and any agent you run in T3 Code) read or changed in the last 30 days, by chat. Click a file to show it; **Resume** reopens the chat in a terminal, or in T3 Code. Pane › Agents, or `Ctrl+Shift+A`.
 
 ### AI actions
 
