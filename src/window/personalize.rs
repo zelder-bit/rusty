@@ -125,7 +125,17 @@ impl Win {
             }
         }));
         bx.append(&def);
-        pop.set_child(Some(&bx));
+        // GTK closes a popover that is smaller than its content's minimum size,
+        // even for the one frame before it grows to fit a mode with larger
+        // controls. The scroller's minimum is tiny, so that never happens, and
+        // it still asks for the content's full size.
+        let scroll = gtk::ScrolledWindow::builder()
+            .propagate_natural_width(true)
+            .propagate_natural_height(true)
+            .css_classes(["settings-scroll"])
+            .child(&bx)
+            .build();
+        pop.set_child(Some(&scroll));
         pop.connect_show(glib::clone!(#[strong] weak, move |_| {
             dialogs.set_active(integration::has_file_dialogs());
             if let Some(s) = weak.upgrade() {
