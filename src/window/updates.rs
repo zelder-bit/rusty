@@ -128,8 +128,10 @@ impl Win {
                     ..Default::default()
                 },
                 move |_| {
+                    // Once this click is over: closing the window here frees it
+                    // while GTK still needs it to finish off the dialog.
                     if let Some(app) = app {
-                        restart(&app, &exe);
+                        glib::idle_add_local_once(move || restart(&app, &exe));
                     }
                 },
             );
