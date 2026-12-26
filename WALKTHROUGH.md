@@ -2690,6 +2690,8 @@ A `static` is one value for the whole program. Because worker threads read and w
 
 OpenCode keeps its sessions in an SQLite database in `~/.local/share/opencode/`. Rusty opens it **read-only** (`SQLITE_OPEN_READ_ONLY`) with a short busy timeout, so it can never change or lock OpenCode's data. OpenCode 1.x and 2.x use different tables, so `read_opencode_db` asks the database which tables exist (`PRAGMA table_info`) and builds its query to match, skipping subagent and archived sessions, which can't be resumed on their own.
 
+As with Claude Code, a chat's date is its last message. OpenCode's own `time_updated` also moves when a chat is only renamed, so it just narrows down which sessions to look at. Tool calls can be in three places, and Rusty reads them all: one row each (`part` or `session_part`), inside the messages for chats that OpenCode 2 converted from 1.x, and inside an `execute` call when the agent ran them from a script (`opencode_call`).
+
 ### The panel
 
 `refresh_chats` reads the logs on a worker thread, with the same generation counter as folder loading ([§10](#loading-a-folder-and-the-generation-counter)): `chats_gen` makes sure a slow, older refresh can't overwrite a newer one.
@@ -3096,6 +3098,8 @@ mod tests {
 | `reads_a_claude_code_log`, `titles_prefer_custom_then_summary` | `chats/claude.rs` | mentions, edits and titles from a sample Claude Code log |
 | `dates_chats_by_their_last_message` | `chats/claude.rs` | old chats whose logs were written to again keep their real date and place |
 | `reads_opencode_databases` | `chats/opencode.rs` | both OpenCode schemas, skipping subagent sessions |
+| `dates_opencode_chats_by_their_last_message` | `chats/opencode.rs` | a renamed chat keeps its real date and place |
+| `reads_converted_and_code_mode_chats` | `chats/opencode.rs` | files from chats converted from 1.x and from Code Mode scripts |
 | `shortens_on_char_boundaries` | `chats/mod.rs` | long titles are cut without splitting a character |
 | `extracts_json_from_chatter`, `provider_ids_roundtrip` | `ai/mod.rs` | JSON found inside chatty replies; provider ids survive saving |
 | `parses_claude`, `parses_opencode`, `parses_gemini`, `reads_flags_from_help` | `ai/cli.rs` | each CLI's output format, and OpenCode's flags read from its help |
