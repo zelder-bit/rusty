@@ -8,17 +8,19 @@
 
 use gtk::{cairo, gdk, glib};
 use std::f64::consts::{PI, TAU};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Where the generated art lives; also substituted into bubblewrap.css.
 pub fn texture_dir() -> PathBuf {
     glib::user_cache_dir().join("rusty").join("bubblewrap")
 }
 
-type Paint = fn(&cairo::Context, i32, i32);
+pub(crate) type Paint = fn(&cairo::Context, i32, i32);
 
 /// (file name, width, height, painter).
-const ART: &[(&str, i32, i32, Paint)] = &[
+pub(crate) type Art = (&'static str, i32, i32, Paint);
+
+const ART: &[Art] = &[
     ("cardboard", 192, 192, cardboard),
     ("fibers", 128, 128, fibers),
     ("bubbles", BUBBLE_W, BUBBLE_H, bubbles),
@@ -39,18 +41,22 @@ const ART_REV: u32 = 2;
 
 /// Make sure every texture is in the cache (called once per start).
 pub fn write_textures() {
+    write_art(&texture_dir(), ART, ART_REV);
+}
+
+/// Draw a mode's art into `dir`, unless the cache already holds it.
+pub(crate) fn write_art(dir: &Path, art: &[Art], rev: u32) {
     use crate::blocks::write_if_changed;
-    let dir = texture_dir();
     let file = |name: &str| dir.join(format!("{name}.png"));
     let stamp_file = dir.join("stamp");
-    let stamp = format!("{} art {ART_REV}", env!("CARGO_PKG_VERSION"));
-    let fresh = std::fs::read_to_string(&stamp_file).is_ok_and(|s| s == stamp) && ART.iter().all(|(name, ..)| file(name).is_file());
+    let stamp = format!("{} art {rev}", env!("CARGO_PKG_VERSION"));
+    let fresh = std::fs::read_to_string(&stamp_file).is_ok_and(|s| s == stamp) && art.iter().all(|(name, ..)| file(name).is_file());
     // A debug build always redraws, so art being worked on shows up.
     if fresh && !cfg!(debug_assertions) {
         return;
     }
     let mut complete = true;
-    for (name, w, h, paint) in ART {
+    for (name, w, h, paint) in art {
         complete &= render_png(*w, *h, *paint).is_some_and(|png| write_if_changed(&file(name), &png));
     }
     if complete {

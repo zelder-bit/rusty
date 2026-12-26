@@ -14,6 +14,7 @@ mod launch;
 mod markdown;
 mod net;
 mod packing;
+mod pinball;
 mod portal;
 mod properties;
 mod settings;
@@ -243,6 +244,7 @@ fn main() -> glib::ExitCode {
         blocks::write_textures();
         aero::write_background();
         packing::write_textures();
+        pinball::write_textures();
         install_icon();
         {
             let s = sh.settings.borrow();
@@ -300,5 +302,6 @@ fn main() -> glib::ExitCode {
     });
 
     blocks::register_font();
+    pinball::register_font();
     app.run()
 }

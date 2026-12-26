@@ -1,0 +1,353 @@
+/* ==========================================================================
+   Pinball mode: a 1970s machine. Chrome rails, a navy playfield with the
+   flippers at the bottom, a dot-matrix score display for the folder name,
+   folders as pop bumpers and files as lamp inserts. Lamps are off until you
+   select something; then it lights up.
+   Appended after style.css, so these rules win where they overlap.
+   Flippers, star, lens and TILT sign are drawn by src/pinball.rs into
+   @@pin@@; everything else is CSS and follows the accent colour.
+   ========================================================================== */
+
+/* Rounded shapes carry `window.rusty` to outrank style.css's square corners. */
+@define-color pin_ink #0a0f26;
+@define-color pin_cream #fff1d0;
+@define-color pin_yellow #ffc32e;
+@define-color pin_red #d4242c;
+@define-color pin_amber #ffbb33;
+@define-color pin_glass #170b04;
+@define-color pin_steel #8d94a1;
+@define-color pin_on_accent @@on_accent@@;
+
+/* ---------- the cabinet ---------- */
+window.rusty, window.rusty-dialog { background-color: @@bg@@; }
+
+/* Toolbar: the lockdown bar, in brushed steel */
+window.rusty headerbar {
+  background-color: #b9bfc9;
+  background-image: linear-gradient(#f6f8fa, #ced3da 42%, #9aa1ad 52%, #c0c6cf 88%, #e4e8ec);
+  color: @pin_ink;
+  border-bottom: 3px solid #4d5462;
+  min-height: 50px;
+}
+window.rusty headerbar button {
+  color: @pin_ink;
+  border-radius: 9px;
+  margin: 5px 1px;
+}
+window.rusty headerbar button:hover { background-color: rgba(255,255,255,0.55); }
+window.rusty headerbar button:disabled { color: @pin_ink; opacity: 0.4; }
+/* Latched: a lit yellow insert */
+window.rusty headerbar button:checked {
+  background-color: @pin_yellow;
+  background-image: radial-gradient(circle at 50% 45%, #fffbe6, rgba(255,240,170,0.6) 45%, rgba(255,195,46,0) 80%);
+  color: @pin_ink;
+  box-shadow: inset 0 0 0 2px #7d5200, 0 0 9px rgba(255,205,70,0.9);
+}
+window.rusty headerbar button:checked .persona-dot { background-color: @pin_ink; }
+
+/* Back, Forward, Up, Home: flipper buttons, a plastic cap in a steel ring */
+window.rusty headerbar button.nav {
+  border-radius: 999px;
+  border: 3px solid #eef1f4;
+  min-width: 28px; min-height: 28px;
+  background-color: @rusty_accent;
+  background-image: radial-gradient(circle at 38% 28%, rgba(255,255,255,0.55), rgba(255,255,255,0) 45%, rgba(0,0,0,0.28) 100%);
+  color: @pin_on_accent;
+  box-shadow: 0 0 0 1px #565d6b, 0 2px 3px rgba(10,15,38,0.45);
+}
+window.rusty headerbar button.nav:hover {
+  background-color: shade(@rusty_accent, 1.15);
+  border-color: white;
+  color: @pin_on_accent;
+}
+window.rusty headerbar button.nav:active { background-color: shade(@rusty_accent, 0.8); box-shadow: 0 0 0 1px #565d6b; }
+window.rusty headerbar button.nav:disabled {
+  background-color: #8a92a0;
+  border-color: #dde1e6;
+  color: @pin_ink;
+  opacity: 0.6;
+}
+
+/* ---------- side pane: the cabinet, with stencilled stripes at the foot ---------- */
+.pane {
+  background-color: @@pane_bg@@;
+  background-image: linear-gradient(155deg,
+    transparent 40%, @pin_red 40%, @pin_red 56%, transparent 56%,
+    transparent 59%, @pin_yellow 59%, @pin_yellow 69%, transparent 69%,
+    transparent 72%, @pin_cream 72%, @pin_cream 77%, transparent 77%);
+  background-repeat: no-repeat;
+  background-size: 100% 130px;
+  background-position: 0 100%;
+  border-right: 4px solid @pin_steel;
+  padding-top: 0;
+  padding-bottom: 120px;
+}
+/* The name in marquee bulbs */
+.pane-header {
+  background-color: #8e1620;
+  background-image: url("file://@@pin@@/bulbs.png"), url("file://@@pin@@/bulbs.png");
+  background-size: 640px 14px;
+  background-repeat: no-repeat;
+  background-position: 0 2px, 0 100%;
+  padding-top: 18px;
+  padding-bottom: 18px;
+}
+.pane-title {
+  color: @pin_cream;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-shadow: 2px 2px @pin_ink;
+}
+.pane-section { color: @pin_yellow; }
+window.rusty .pane button { border-radius: 9px; }
+window.rusty .pane-icon {
+  border-radius: 999px;
+  background-image: radial-gradient(circle at 38% 28%, rgba(255,255,255,0.45), rgba(255,255,255,0) 50%, rgba(0,0,0,0.25) 100%);
+  box-shadow: inset 0 0 0 2px @pin_cream;
+}
+.pane-icon image { color: @pin_on_accent; }
+.pane button.active {
+  background-color: @pin_yellow;
+  background-image: radial-gradient(ellipse at 50% 50%, #fff8d8, rgba(255,240,170,0.5) 45%, rgba(255,195,46,0) 80%);
+  color: @pin_ink;
+  box-shadow: 0 0 12px rgba(255,205,70,0.6);
+}
+.pane button.active .pane-icon { background-color: @rusty_accent; }
+
+/* ---------- the score display ---------- */
+window.rusty .heading {
+  font-family: "@@dot_font@@", "@@pixel_font@@";
+  font-size: 40px; /* 4px from dot to dot, like the unlit dots behind */
+  font-weight: 400;
+  letter-spacing: 0;
+  color: @pin_amber;
+  text-shadow: 0 0 7px rgba(255,140,0,0.75);
+  background-color: @pin_glass;
+  background-image: radial-gradient(circle at 50% 50%, rgba(255,160,40,0.16) 0px, rgba(255,160,40,0.16) 1px, transparent 1.6px);
+  background-size: 4px 4px;
+  border: 4px solid @pin_steel;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px #05070f, 0 2px 5px rgba(0,0,0,0.5);
+  margin: 12px 24px 4px 24px;
+  padding: 0 16px;
+}
+.crumbs button.current { color: @pin_yellow; }
+.crumbs button:hover { color: @pin_yellow; }
+window.rusty .crumbs entry, window.rusty .searchbar entry, window.rusty-dialog entry, window.rusty .picker-bar entry {
+  background-color: @pin_ink;
+  border-radius: 8px;
+}
+.crumbs entry:focus-within, .searchbar entry:focus-within,
+window.rusty-dialog entry:focus-within, window.rusty .picker-bar entry:focus-within { border-color: @pin_yellow; }
+
+/* ---------- the playfield ---------- */
+.view {
+  background-color: #18235a;
+  background-image: conic-gradient(from 270deg at 50% 100%,
+      #18235a 0deg, #18235a 9deg, #202d6e 9deg, #202d6e 18deg, #18235a 18deg, #18235a 27deg,
+      #202d6e 27deg, #202d6e 36deg, #18235a 36deg, #18235a 45deg, #202d6e 45deg, #202d6e 54deg,
+      #18235a 54deg, #18235a 63deg, #202d6e 63deg, #202d6e 72deg, #18235a 72deg, #18235a 81deg,
+      #202d6e 81deg, #202d6e 99deg, #18235a 99deg, #18235a 108deg, #202d6e 108deg, #202d6e 117deg,
+      #18235a 117deg, #18235a 126deg, #202d6e 126deg, #202d6e 135deg, #18235a 135deg, #18235a 144deg,
+      #202d6e 144deg, #202d6e 153deg, #18235a 153deg, #18235a 162deg, #202d6e 162deg, #202d6e 171deg,
+      #18235a 171deg, #18235a 360deg);
+  border-top: 4px solid @pin_steel;
+  box-shadow: inset 0 1px #e9ecf0, inset 0 10px 12px -6px rgba(5,8,25,0.7);
+}
+/* Not behind the details list, where they'd make the text hard to read */
+gridview.tiles, .empty-label {
+  background-image: url("file://@@pin@@/flippers.png");
+  background-repeat: no-repeat;
+  background-position: 50% 100%;
+  background-size: 380px 130px;
+}
+.empty-label { color: @pin_cream; font-weight: 600; }
+
+/* ---------- files: lamp inserts, off until selected ---------- */
+gridview.tiles > child { padding: 5px; }
+window.rusty .tile {
+  border-radius: 18px;
+  background-image:
+    url("file://@@pin@@/lens.png"),
+    radial-gradient(circle at 50% 43%, rgba(255,255,255,0.10), rgba(0,0,0,0.16) 70%, rgba(0,0,0,0.34) 100%);
+  background-repeat: no-repeat;
+  background-position: 50% 43%, 0 0;
+  background-size: 200px 200px, 100% 100%;
+  box-shadow: inset 0 0 0 5px @pin_ink, 0 3px 5px rgba(5,8,25,0.55);
+}
+window.rusty .tile.kind-image { background-color: #1f7f4c; }
+window.rusty .tile.kind-video { background-color: #b3243c; }
+window.rusty .tile.kind-audio { background-color: #b85210; }
+window.rusty .tile.kind-document { background-color: #2563b8; }
+window.rusty .tile.kind-spreadsheet { background-color: #0b7a70; }
+window.rusty .tile.kind-presentation { background-color: #b8431a; }
+window.rusty .tile.kind-pdf { background-color: #a11d24; }
+window.rusty .tile.kind-archive { background-color: #86561f; }
+window.rusty .tile.kind-code { background-color: #5a3fb0; }
+window.rusty .tile.kind-text { background-color: #46598c; }
+window.rusty .tile.kind-executable { background-color: #9a2b85; }
+window.rusty .tile.kind-other { background-color: #56607e; }
+.tile .tile-icon { -gtk-icon-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+.tile .tile-name { padding: 0 13px 11px 13px; text-shadow: 0 1px 2px rgba(5,8,25,0.9), 0 0 4px rgba(5,8,25,0.6); }
+.tile .tile-meta { padding: 9px 13px 0 0; color: rgba(255,255,255,0.9); text-shadow: 0 1px 2px rgba(5,8,25,0.9); }
+.tile .tile-name.on-image { background-color: rgba(10,15,38,0.72); }
+/* The cream rim goes on the sheet, so it also frames thumbnails */
+window.rusty .tile .tile-name.on-image { margin: 0 3px 3px 3px; padding: 6px 10px 8px 10px; border-radius: 0 0 14px 14px; }
+window.rusty .tile .tile-wrap { border-radius: 18px; box-shadow: inset 0 0 0 3px @pin_cream; }
+
+/* ---------- folders: pop bumpers in the accent colour ---------- */
+window.rusty .tile.kind-folder {
+  background-color: #111a45;
+  background-image:
+    url("file://@@pin@@/star.png"),
+    radial-gradient(circle at 50% 57px,
+      shade(@rusty_accent, 1.12) 0px, @rusty_accent 24px, shade(@rusty_accent, 0.82) 34px,
+      @pin_ink 35px, @pin_ink 36px, #ffffff 37px, #b7bdc7 40px, @pin_ink 41px,
+      @pin_cream 42px, #e2cf9f 48px, @pin_ink 49px, rgba(5,8,25,0.45) 50px, rgba(5,8,25,0) 58px);
+  background-position: 50% 23px, 0 0;
+  background-size: 68px 68px, 100% 100%;
+}
+window.rusty .tile.kind-folder .tile-icon { color: @pin_on_accent; -gtk-icon-shadow: none; }
+window.rusty .tile.kind-folder .tile-name {
+  background-image: linear-gradient(rgba(17,26,69,0), rgba(17,26,69,0.92) 45%);
+  padding-top: 12px;
+  margin: 0 5px 5px 5px;
+  padding-left: 8px; padding-right: 8px; padding-bottom: 6px;
+  border-radius: 0 0 13px 13px;
+}
+
+/* ---------- lights on ---------- */
+window.rusty gridview.tiles > child:hover .tile { box-shadow: inset 0 0 0 5px @pin_ink, 0 3px 8px rgba(5,8,25,0.6); }
+window.rusty gridview.tiles > child:hover .tile .tile-wrap { box-shadow: inset 0 0 0 3px @pin_yellow; }
+window.rusty gridview.tiles > child:selected .tile {
+  box-shadow: 0 0 0 1px @pin_yellow, 0 0 10px 3px rgba(255,214,90,0.95), 0 0 26px 8px rgba(255,190,50,0.55);
+  transform: scale(1.04);
+}
+@keyframes lamp {
+  0% { opacity: 0.1; }
+  30% { opacity: 1; }
+  60% { opacity: 0.35; }
+  100% { opacity: 1; }
+}
+window.rusty gridview.tiles > child:selected .tile .tile-wrap {
+  background-image: radial-gradient(circle at 50% 43%,
+    #fffdf0 0%, rgba(255,246,200,0.95) 22%, rgba(255,226,120,0.62) 42%, rgba(255,205,70,0.22) 68%, rgba(255,195,46,0.10) 100%);
+  box-shadow: inset 0 0 0 4px @pin_yellow;
+  animation: lamp 700ms ease-out 1;
+}
+/* A picture is lit from its edges, so you can still see it */
+window.rusty gridview.tiles > child:selected .tile.kind-image .tile-wrap {
+  background-image: radial-gradient(circle at 50% 50%, rgba(255,240,170,0.10) 0%, rgba(255,226,120,0.10) 45%, rgba(255,205,70,0.55) 100%);
+}
+window.rusty gridview.tiles > child:selected .tile .tile-icon { color: @pin_ink; -gtk-icon-shadow: none; }
+
+/* ---------- details list ---------- */
+columnview.details header button { color: @pin_yellow; border-bottom: 2px solid @pin_steel; }
+window.rusty columnview.details > listview > row { border-radius: 9px; margin: 1px 6px; }
+columnview.details > listview > row:selected {
+  background-color: @pin_yellow;
+  background-image: linear-gradient(rgba(255,255,255,0.55), rgba(255,240,170,0.35) 50%, rgba(255,170,0,0.15));
+  color: @pin_ink;
+  box-shadow: 0 0 10px 1px rgba(255,205,70,0.65);
+}
+columnview.details > listview > row:selected .dim { color: #4a3500; }
+.square-icon, columnview.details > listview > row:selected .square-icon image { color: white; }
+window.rusty .square-icon {
+  border-radius: 999px;
+  background-image: radial-gradient(circle at 38% 28%, rgba(255,255,255,0.35), rgba(255,255,255,0) 50%, rgba(0,0,0,0.25) 100%);
+  box-shadow: inset 0 0 0 2px @pin_cream, 0 0 0 1px @pin_ink;
+}
+.square-icon.kind-folder, columnview.details > listview > row:selected .square-icon.kind-folder image { color: @pin_on_accent; }
+
+/* ---------- status bar: a second, smaller display ---------- */
+.statusbar {
+  font-family: monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: @pin_amber;
+  background-color: @pin_glass;
+  border-top: 4px solid @pin_steel;
+}
+.picker-bar { background-color: @@pane_bg@@; border-top: 4px solid @pin_steel; }
+.banner { color: @pin_on_accent; }
+/* Something went wrong? You know what a pinball machine says. */
+.banner.error {
+  background-color: #a3161f;
+  background-image: url("file://@@pin@@/tilt.png");
+  background-repeat: no-repeat;
+  background-position: 0 50%;
+  background-size: 116px 36px;
+  color: white;
+  padding-left: 128px;
+}
+
+/* ---------- popovers & dialogs ---------- */
+window.rusty popover > contents { border: 2px solid @pin_steel; border-radius: 12px; }
+window.rusty popover modelbutton { border-radius: 7px; margin: 0 6px; padding: 6px 12px; }
+popover modelbutton:hover, popover.menu modelbutton:hover, popover.menu modelbutton:selected {
+  background-color: @pin_yellow;
+  color: @pin_ink;
+}
+window.rusty .swatch { border-radius: 999px; }
+window.rusty .swatch.chosen { box-shadow: inset 0 0 0 3px @pin_cream, 0 0 7px 1px rgba(255,205,70,0.9); }
+window.rusty .settings-box button:not(.swatch),
+window.rusty-dialog button, window.rusty .picker-bar button {
+  background-color: #2b3878;
+  color: @pin_cream;
+  border: 2px solid @@border@@;
+  border-radius: 9px;
+}
+window.rusty-dialog checkbutton check, popover checkbutton check,
+popover modelbutton check, popover modelbutton radio { border: 1px solid @pin_cream; }
+window.rusty .settings-box button:not(.swatch):hover,
+window.rusty-dialog button:hover, window.rusty .picker-bar button:hover { background-color: #3a4994; }
+/* The start button, lit */
+window.rusty .settings-box togglebutton:checked,
+window.rusty .settings-box button:not(.swatch):checked,
+window.rusty-dialog button.suggested, window.rusty .picker-bar button.suggested {
+  background-color: @pin_yellow;
+  background-image: radial-gradient(ellipse at 50% 45%, #fffbe6, rgba(255,240,170,0.5) 50%, rgba(255,195,46,0) 90%);
+  border-color: #7d5200;
+  color: @pin_ink;
+}
+window.rusty-dialog button.suggested:hover, window.rusty .picker-bar button.suggested:hover { background-color: #ffd866; }
+window.rusty-dialog button.destructive { background-color: #b51d27; border-color: @pin_cream; color: white; }
+window.rusty-dialog { border-top: 8px solid @pin_steel; }
+window.rusty-dialog.ai-dialog list.ai-results > row:hover,
+window.rusty-dialog.ai-dialog list.ai-results > row:selected,
+window.rusty-dialog.ai-dialog list.ai-results > row:hover .dialog-body,
+window.rusty-dialog.ai-dialog list.ai-results > row:selected .dialog-body { color: @pin_on_accent; }
+tooltip { background-color: @pin_ink; color: @pin_cream; border: 1px solid @pin_steel; }
+
+/* The plunger rod */
+window.rusty scrollbar slider {
+  min-width: 8px; min-height: 8px;
+  border-radius: 999px;
+  background-color: #c0c6cf;
+}
+
+/* ---------- recent chats ---------- */
+.chats-panel { background-color: @@pane_bg@@; border-left-color: @pin_yellow; border-right: 4px solid @pin_steel; }
+window.rusty button.chat-resume {
+  background-color: @pin_yellow;
+  border-radius: 9px;
+  color: @pin_ink;
+}
+button.chat-resume:hover { background-color: #ffd866; }
+window.rusty .chat-tag { color: @pin_yellow; border-color: @pin_yellow; border-radius: 4px; }
+button.chat-more { color: @pin_yellow; }
+
+/* ---------- smart drop: a drop target, lit while hovered ---------- */
+window.rusty .smart-drop {
+  border: 3px solid @pin_cream;
+  border-radius: 12px;
+}
+.smart-drop .smart-drop-glyph { color: @pin_yellow; }
+.smart-drop:drop(active) {
+  background-color: @pin_yellow;
+  border-color: @pin_cream;
+  color: @pin_ink;
+  box-shadow: 0 0 14px 4px rgba(255,205,70,0.8);
+}
+.smart-drop:drop(active) .smart-drop-glyph,
+.smart-drop:drop(active) .smart-drop-hint { color: @pin_ink; }

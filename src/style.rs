@@ -1,5 +1,5 @@
 //! Flat, tile-based styling. The CSS lives in `data/style.css` (plus
-//! `data/fixed.css` for every mode but System, and `data/aero.css`, `data/blocks.css`, `data/retro.css` or `data/bubblewrap.css` for Aero, Blocks, Retro and Bubble Wrap mode); `@@name@@` tokens are filled from the
+//! `data/fixed.css` for every mode but System, and the mode's own sheet, such as `data/aero.css`, for the modes from Aero on); `@@name@@` tokens are filled from the
 //! mode's palette at runtime so the accent colour and mode change live.
 
 use crate::settings::{Accent, Mode};
@@ -11,6 +11,7 @@ const AERO: &str = include_str!("../data/aero.css");
 const BLOCKS: &str = include_str!("../data/blocks.css");
 const RETRO: &str = include_str!("../data/retro.css");
 const BUBBLE_WRAP: &str = include_str!("../data/bubblewrap.css");
+const PINBALL: &str = include_str!("../data/pinball.css");
 const FIXED: &str = include_str!("../data/fixed.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
@@ -120,6 +121,18 @@ impl Mode {
                 border: "rgba(70,40,15,0.35)",
                 theme_accent: "#c8321f",
             },
+            // A 1970s pinball machine: chrome rails, a navy playfield, pop
+            // bumpers and lamps that light when selected; data/pinball.css.
+            Mode::Pinball => Palette {
+                bg: "#141c45",
+                fg: "#fff1d0",
+                fg_dim: "#b4b8dc",
+                pane_bg: "#0c1130",
+                surface: "#1f2a60",
+                hover: "rgba(255,241,208,0.12)",
+                border: "rgba(255,241,208,0.24)",
+                theme_accent: "#d4242c",
+            },
         }
     }
 }
@@ -143,6 +156,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Blocks => format!("{TEMPLATE}\n{FIXED}\n{BLOCKS}"),
         Mode::Retro => format!("{TEMPLATE}\n{FIXED}\n{RETRO}"),
         Mode::BubbleWrap => format!("{TEMPLATE}\n{FIXED}\n{BUBBLE_WRAP}"),
+        Mode::Pinball => format!("{TEMPLATE}\n{FIXED}\n{PINBALL}"),
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
@@ -157,6 +171,8 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@border@@", p.border)
         .replace("@@tex@@", &crate::blocks::texture_dir().to_string_lossy())
         .replace("@@pixel_font@@", crate::blocks::FONT_FAMILY)
+        .replace("@@dot_font@@", crate::pinball::FONT_FAMILY)
+        .replace("@@pin@@", &crate::pinball::texture_dir().to_string_lossy())
         .replace("@@wrap@@", &crate::packing::texture_dir().to_string_lossy())
         .replace("@@aero_bg@@", &crate::aero::background_path().to_string_lossy())
 }
