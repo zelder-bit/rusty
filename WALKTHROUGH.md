@@ -2163,6 +2163,8 @@ The button with four little squares opens the Personalize popover:
 
 Toggle buttons in the same **group** behave like radio buttons: pressing one releases the others. `group.get_or_insert_with(|| t.clone())` makes the first button the group leader, and every later button joins it. `enumerate()` numbers the modes as it goes (0, 1, 2 …), and `row.attach` places button `i` in a `gtk::Grid` at column `i % 3`, row `i / 3`: three to a row, so the popover stays narrow. Adding a mode to `Mode::ALL` is all it takes to give it a button here. Changing mode also repaints the Theme swatch in every window, since what Theme means depends on the mode.
 
+The whole popover sits in a `gtk::ScrolledWindow` that asks for its content's full size (`propagate_natural_width` and `propagate_natural_height`), so it normally never scrolls. It is there because GTK closes a popover that is smaller than its content's *minimum* size, even for a moment. Going from Light to Dark can switch the system theme too, and if the new one has larger buttons, the popover was briefly too small and vanished. A scroller's minimum is tiny, so the popover stays open and grows.
+
 ---
 
 ## 16. `style.rs`, the CSS, `aero.rs` and `blocks.rs`: the look
