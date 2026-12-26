@@ -21,11 +21,15 @@ pub fn texture_dir() -> PathBuf {
     glib::user_cache_dir().join("rusty").join("blocks")
 }
 
-/// Make the pixel font available to this process only (nothing is
-/// installed system-wide). Must run before GTK lays out any text.
 pub fn register_font() {
-    let path = glib::user_cache_dir().join("rusty").join("fonts").join("PixelifySans.ttf");
-    if !write_if_changed(&path, FONT) {
+    register("PixelifySans.ttf", FONT);
+}
+
+/// Make a bundled font available to this process only (nothing is
+/// installed system-wide). Must run before GTK lays out any text.
+pub(crate) fn register(file: &str, font: &[u8]) {
+    let path = glib::user_cache_dir().join("rusty").join("fonts").join(file);
+    if !write_if_changed(&path, font) {
         return;
     }
     let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else { return };
