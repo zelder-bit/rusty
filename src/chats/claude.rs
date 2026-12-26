@@ -2,6 +2,8 @@
 
 use super::{Chat, Collector, Harness, MAX_AGE, find_program, home, shorten, unix};
 
+use gtk::glib;
+
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -29,11 +31,10 @@ impl ClaudeCode {
         Self::config_dir().join("projects")
     }
 
-    /// Every session log modified within `MAX_AGE`, newest first.
-    fn logs() -> Vec<(PathBuf, SystemTime)> {
-        let cutoff = SystemTime::now().checked_sub(MAX_AGE).unwrap_or(UNIX_EPOCH);
+    /// Every session log under `dir` modified since `cutoff`, newest first.
+    fn logs(dir: &Path, cutoff: SystemTime) -> Vec<(PathBuf, SystemTime)> {
         let mut logs = vec![];
-        let Ok(projects) = fs::read_dir(Self::projects_dir()) else { return logs };
+        let Ok(projects) = fs::read_dir(dir) else { return logs };
         for project in projects.flatten() {
             let Ok(entries) = fs::read_dir(project.path()) else { continue };
             for e in entries.flatten() {
@@ -50,6 +51,43 @@ impl ClaudeCode {
         logs.sort_by_key(|l| std::cmp::Reverse(l.1));
         logs
     }
+
+    /// The `max` chats under `dir` with the latest messages since `cutoff`,
+    /// newest first.
+    ///
+    /// Claude Code also writes to old logs when nobody is chatting (to add a
+    /// title, or when a chat is only opened), so a log's modification time says
+    /// which logs could be recent, and the messages inside say which are.
+    fn recent_in(dir: &Path, max: usize, cutoff: SystemTime, cache: &mut Cache) -> Vec<Chat> {
+        let mut chats: Vec<Chat> = vec![];
+        let mut keep = vec![];
+        for (path, mtime) in Self::logs(dir, cutoff) {
+            // A log's last message is no newer than the log, so once `max` chats
+            // are newer than this log, none of the remaining ones can make the list.
+            if chats.iter().filter(|c| c.updated >= unix(mtime)).count() >= max {
+                break;
+            }
+            let chat = match cache.get(&path) {
+                Some((t, c)) if *t == mtime => c.clone(),
+                _ => {
+                    let c = parse_claude_log(&path, dir).map(|mut c| {
+                        if c.updated == 0 {
+                            c.updated = unix(mtime);
+                        }
+                        c
+                    });
+                    cache.insert(path.clone(), (mtime, c.clone()));
+                    c
+                }
+            };
+            keep.push(path);
+            chats.extend(chat.filter(|c| !c.mentions.is_empty() && c.updated >= unix(cutoff)));
+        }
+        cache.retain(|p, _| keep.contains(p));
+        chats.sort_by_key(|c| std::cmp::Reverse(c.updated));
+        chats.truncate(max);
+        chats
+    }
 }
 
 impl Harness for ClaudeCode {
@@ -63,30 +101,8 @@ impl Harness for ClaudeCode {
 
     fn recent(&self, max: usize) -> Vec<Chat> {
         let mut guard = CLAUDE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        let cache = guard.get_or_insert_with(HashMap::new);
-        let own_dir = Self::projects_dir();
-        let mut chats = vec![];
-        let mut keep = vec![];
-        for (path, mtime) in Self::logs() {
-            if chats.len() >= max {
-                break;
-            }
-            let chat = match cache.get(&path) {
-                Some((t, c)) if *t == mtime => c.clone(),
-                _ => {
-                    let c = parse_claude_log(&path, &own_dir).map(|mut c| {
-                        c.updated = unix(mtime);
-                        c
-                    });
-                    cache.insert(path.clone(), (mtime, c.clone()));
-                    c
-                }
-            };
-            keep.push(path);
-            chats.extend(chat.filter(|c| !c.mentions.is_empty()));
-        }
-        cache.retain(|p, _| keep.contains(p));
-        chats
+        let cutoff = SystemTime::now().checked_sub(MAX_AGE).unwrap_or(UNIX_EPOCH);
+        Self::recent_in(&Self::projects_dir(), max, cutoff, guard.get_or_insert_with(HashMap::new))
     }
 
     fn resume_command(&self, chat: &Chat) -> Result<Vec<String>, String> {
@@ -132,7 +148,23 @@ fn typed_text(v: &serde_json::Value) -> Option<String> {
     Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// Read one session log. Lines are checked by substring first so that the
+/// When a message was sent, if this is a real one: something the user typed or
+/// the model wrote, not the notes Claude Code adds by itself.
+fn message_time(v: &serde_json::Value) -> Option<u64> {
+    let real = match v.get("type")?.as_str()? {
+        "user" => typed_text(v).is_some(),
+        "assistant" => v.get("message")?.get("model").and_then(|m| m.as_str()) != Some("<synthetic>"),
+        _ => false,
+    };
+    if !real {
+        return None;
+    }
+    let time = glib::DateTime::from_iso8601(v.get("timestamp")?.as_str()?, None).ok()?;
+    u64::try_from(time.to_unix()).ok()
+}
+
+/// Read one session log. `updated` is the time of the last real message, or 0
+/// if the log doesn't say. Lines are checked by substring first so that the
 /// big ones (tool results, pasted images) are never parsed as JSON.
 pub fn parse_claude_log(path: &Path, skip_under: &Path) -> Option<Chat> {
     let file = fs::File::open(path).ok()?;
@@ -141,15 +173,17 @@ pub fn parse_claude_log(path: &Path, skip_under: &Path) -> Option<Chat> {
     let mut first_prompt: Option<String> = None;
     let mut summary: Option<String> = None;
     let mut custom_title: Option<String> = None;
+    let mut updated = 0;
     let mut found = Collector::default();
 
     for line in BufReader::new(file).split(b'\n') {
         let Ok(line) = line else { break };
         let Ok(line) = std::str::from_utf8(&line) else { continue };
-        let tool_use = line.contains("\"tool_use\"") && line.contains("\"assistant\"");
-        let user = first_prompt.is_none() && line.contains("\"user\"");
+        let assistant = line.contains("\"assistant\"");
+        let tool_use = assistant && line.contains("\"tool_use\"");
+        let user = line.contains("\"user\"") && (first_prompt.is_none() || !(line.contains("\"tool_result\"") || line.contains("\"base64\"")));
         let titled = line.contains("\"customTitle\"") || line.contains("\"summary\"");
-        if !(tool_use || user || titled || (cwd.is_none() && line.contains("\"cwd\""))) {
+        if !(assistant || user || titled || (cwd.is_none() && line.contains("\"cwd\""))) {
             continue;
         }
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
@@ -164,7 +198,8 @@ pub fn parse_claude_log(path: &Path, skip_under: &Path) -> Option<Chat> {
                 summary = Some(s.to_string());
             }
         }
-        if user && v.get("type").and_then(|t| t.as_str()) == Some("user") {
+        updated = updated.max(message_time(&v).unwrap_or(0));
+        if first_prompt.is_none() && v.get("type").and_then(|t| t.as_str()) == Some("user") {
             first_prompt = typed_text(&v);
         }
         if !tool_use {
@@ -188,7 +223,7 @@ pub fn parse_claude_log(path: &Path, skip_under: &Path) -> Option<Chat> {
         id,
         title: shorten(&title, 120),
         cwd,
-        updated: 0,
+        updated,
         mentions: found.into_mentions(),
     })
 }
@@ -241,6 +276,53 @@ mod tests {
         assert_eq!(parse_claude_log(&log, Path::new("/nope")).unwrap().title, "Sidebar font fix");
         fs::write(&log, r#"{"type":"custom-title","customTitle":"My chat","sessionId":"s"}"#).unwrap();
         assert_eq!(parse_claude_log(&log, Path::new("/nope")).unwrap().title, "My chat");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dates_chats_by_their_last_message() {
+        let dir = std::env::temp_dir().join(format!("rusty-chats-dates-{}", std::process::id()));
+        let project = dir.join("p");
+        fs::create_dir_all(&project).unwrap();
+        let ts = |s: &str| glib::DateTime::from_iso8601(s, None).unwrap().to_unix() as u64;
+        // Every log is written now, whenever its chat took place.
+        let write = |name: &str, day: &str, extra: &[&str]| {
+            let read = format!(
+                r#"{{"type":"assistant","timestamp":"{day}T10:00:00.000Z","message":{{"model":"m","content":[{{"type":"tool_use","name":"Read","input":{{"file_path":"/p/a"}}}}]}}}}"#
+            );
+            fs::write(project.join(format!("{name}.jsonl")), [&[read.as_str()], extra].concat().join("\n")).unwrap();
+        };
+        write(
+            "touched",
+            "2026-12-10",
+            &[
+                r#"{"type":"user","isMeta":true,"timestamp":"2026-12-26T07:08:00.000Z","message":{"content":"Continue"}}"#,
+                r#"{"type":"user","timestamp":"2026-12-26T07:08:00.000Z","message":{"content":"<command-name>/exit</command-name>"}}"#,
+                r#"{"type":"assistant","timestamp":"2026-12-26T07:08:00.000Z","message":{"model":"<synthetic>","content":[]}}"#,
+                r#"{"type":"custom-title","customTitle":"Old chat","timestamp":"2026-12-26T07:08:00.000Z"}"#,
+            ],
+        );
+        write("typed", "2026-12-11", &[r#"{"type":"user","timestamp":"2026-12-12T10:00:00.000Z","message":{"content":"thanks"}}"#]);
+        write("newest", "2026-12-20", &[]);
+        write("expired", "2026-10-01", &[]);
+
+        let cutoff = UNIX_EPOCH + std::time::Duration::from_secs(ts("2026-11-26T00:00:00Z"));
+        // The real clock may be before the dates above, so list every log.
+        for p in fs::read_dir(&project).unwrap().flatten() {
+            let f = fs::File::options().write(true).open(p.path()).unwrap();
+            f.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(ts("2026-12-26T07:08:00Z"))).unwrap();
+        }
+        let mut cache = HashMap::new();
+        let mut list = |max| -> Vec<(String, u64)> {
+            ClaudeCode::recent_in(&dir, max, cutoff, &mut cache).into_iter().map(|c| (c.id, c.updated)).collect()
+        };
+        let want = [
+            ("newest".to_string(), ts("2026-12-20T10:00:00Z")),
+            ("typed".to_string(), ts("2026-12-12T10:00:00Z")),
+            ("touched".to_string(), ts("2026-12-10T10:00:00Z")),
+        ];
+        assert_eq!(list(15), want);
+        assert_eq!(list(1), want[..1], "a short list still keeps the latest chat");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

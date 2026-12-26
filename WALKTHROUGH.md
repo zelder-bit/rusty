@@ -2676,6 +2676,8 @@ fn tool_mention(name: &str, input: &serde_json::Value) -> Option<(String, bool)>
 
 The `bool` is "edited". A `Collector` gathers the paths, each once, remembering when it was last mentioned and whether it was ever edited. The session's title is the one you gave it, else Claude Code's own summary, else the first thing you typed.
 
+A chat's date is the time of its last real message: something you typed or the model wrote (`message_time`). The log's own modification time isn't used for that, because Claude Code also writes to old logs when nobody is chatting, for example to add a title. It only tells Rusty which logs are worth reading (`recent_in`).
+
 Reading a long log takes time, so parsed sessions are kept in a cache keyed by file and modification time:
 
 ```rust
@@ -3092,6 +3094,7 @@ mod tests {
 | `sha256_of_a_file` | `net.rs` | the checksum of a known file |
 | `markdown_becomes_valid_markup` | `markdown.rs` | AI answers turn into Pango markup that parses, with `<` and `&` escaped |
 | `reads_a_claude_code_log`, `titles_prefer_custom_then_summary` | `chats/claude.rs` | mentions, edits and titles from a sample Claude Code log |
+| `dates_chats_by_their_last_message` | `chats/claude.rs` | old chats whose logs were written to again keep their real date and place |
 | `reads_opencode_databases` | `chats/opencode.rs` | both OpenCode schemas, skipping subagent sessions |
 | `shortens_on_char_boundaries` | `chats/mod.rs` | long titles are cut without splitting a character |
 | `extracts_json_from_chatter`, `provider_ids_roundtrip` | `ai/mod.rs` | JSON found inside chatty replies; provider ids survive saving |
