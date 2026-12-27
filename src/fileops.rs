@@ -23,7 +23,10 @@ pub struct FileItem {
     pub hidden: bool,
     pub ctype: String,
     pub kind: Kind,
+    /// The full-colour and the one-colour icon. Which one to draw is a setting,
+    /// and settings can't be read on the worker thread that builds this.
     pub icon: Option<String>,
+    pub symbolic_icon: Option<String>,
     pub thumb_path: Option<PathBuf>,
     pub local_path: Option<PathBuf>,
     pub orig_path: Option<PathBuf>,
@@ -43,11 +46,11 @@ impl FileItem {
             .or_else(|| info.attribute_string("standard::fast-content-type"))
             .map(|s| s.to_string())
             .unwrap_or_default();
-        let icon = info
-            .symbolic_icon()
-            .or_else(|| info.icon())
-            .and_then(|i| IconExt::to_string(&i))
-            .map(|s| s.to_string());
+        // Not `icon()`: GLib logs a critical warning when the file has none.
+        let icon_text = |a: &str| {
+            let icon = info.attribute_object(a).and_downcast::<gio::Icon>()?;
+            IconExt::to_string(&icon).map(|s| s.to_string())
+        };
         let bytes_attr = |a: &str| {
             info.attribute_byte_string(a)
                 .map(|s| PathBuf::from(s.as_str()))
@@ -64,7 +67,8 @@ impl FileItem {
             kind: kind_for(&ctype, is_dir),
             type_desc: describe_type(&ctype, is_dir),
             ctype,
-            icon,
+            icon: icon_text("standard::icon"),
+            symbolic_icon: icon_text("standard::symbolic-icon"),
             thumb_path: bytes_attr("thumbnail::path"),
             local_path: file.path(),
             orig_path: bytes_attr("trash::orig-path"),
@@ -84,8 +88,11 @@ impl FileItem {
         }
     }
 
-    pub fn gicon(&self) -> Option<gio::Icon> {
-        self.icon.as_deref().and_then(|s| gio::Icon::for_string(s).ok())
+    /// The icon to draw. GIO ends a colour icon's list of names with the
+    /// one-colour ones, so a theme without the colour icon still shows one.
+    pub fn gicon(&self, full_colour: bool) -> Option<gio::Icon> {
+        let (first, second) = if full_colour { (&self.icon, &self.symbolic_icon) } else { (&self.symbolic_icon, &self.icon) };
+        first.as_ref().or(second.as_ref()).and_then(|s| gio::Icon::for_string(s).ok())
     }
 }
 
@@ -488,6 +495,31 @@ pub fn natural_key(s: &str) -> Vec<(u8, u128, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icons_follow_the_setting() {
+        let info = gio::FileInfo::new();
+        info.set_name("a.txt");
+        info.set_display_name("a.txt");
+        info.set_content_type("text/plain");
+        info.set_file_type(gio::FileType::Regular);
+        info.set_is_hidden(false);
+        info.set_attribute_boolean("standard::is-backup", false);
+        info.set_size(1);
+        let names = |full_colour| -> Vec<String> {
+            let item = FileItem::from_info(&gio::File::for_path("/tmp/a.txt"), &info);
+            let Some(icon) = item.gicon(full_colour) else { return vec![] };
+            icon.downcast::<gio::ThemedIcon>().unwrap().names().iter().map(|n| n.to_string()).collect()
+        };
+        assert!(names(false).is_empty() && names(true).is_empty());
+        // Only one of the two: use it either way.
+        info.set_icon(&gio::ThemedIcon::new("text-plain"));
+        assert_eq!(names(false)[0], "text-plain");
+        info.set_symbolic_icon(&gio::ThemedIcon::new("text-x-generic-symbolic"));
+        assert_eq!(names(false)[0], "text-x-generic-symbolic");
+        // In colour, the one-colour name comes last, for themes without the other.
+        assert_eq!(names(true), ["text-plain", "text-plain-symbolic"]);
+    }
 
     #[test]
     fn split_ext_cases() {

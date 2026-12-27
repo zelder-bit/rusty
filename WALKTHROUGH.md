@@ -596,6 +596,7 @@ Your preferences are saved as JSON in `~/.config/rusty/settings.json`:
   "sort_reverse": false,
   "window": [1100, 700],
   "system_titlebar": true,
+  "full_colour_icons": false,
   "auto_update_check": true,
   "last_update_check": 1796800000,
   "ai": {
@@ -711,6 +712,8 @@ pub struct Settings {
     pub window: (i32, i32),
     /// Use the window manager's (xfwm4) title bar instead of a GTK header bar.
     pub system_titlebar: bool,
+    /// Draw the icon theme's full-colour icons instead of its one-colour ones.
+    pub full_colour_icons: bool,
     /// Look for a new release (at most daily) when Rusty starts.
     pub auto_update_check: bool,
     /// When that check last ran (Unix seconds).
@@ -789,7 +792,10 @@ pub struct FileItem {
     pub hidden: bool,
     pub ctype: String,
     pub kind: Kind,
+    /// The full-colour and the one-colour icon. Which one to draw is a setting,
+    /// and settings can't be read on the worker thread that builds this.
     pub icon: Option<String>,
+    pub symbolic_icon: Option<String>,
     pub thumb_path: Option<PathBuf>,
     pub local_path: Option<PathBuf>,
     pub orig_path: Option<PathBuf>,
@@ -810,7 +816,7 @@ pub struct FileItem {
 | `hidden` | dotfile, backup file (`notes.txt~`) or marked hidden | `false` |
 | `ctype` | the content type GIO detected | `image/jpeg` |
 | `kind` | Rusty's own category, which picks the tile colour | `Kind::Image` |
-| `icon` | the theme icon, saved as text so it can cross threads | `". GThemedIcon image-x-generic-symbolic …"` |
+| `icon`, `symbolic_icon` | the theme's full-colour and one-colour icons, saved as text so they can cross threads | `". GThemedIcon image-jpeg …"`, `". GThemedIcon image-jpeg-symbolic …"` |
 | `thumb_path` | a ready-made thumbnail from XFCE's thumbnailer (tumbler), if any | `~/.cache/thumbnails/normal/3f…png` |
 | `local_path` | the path on disk, if it is a local file | `/home/ben/Photos/cat.jpg` |
 | `orig_path` | for items in the Trash: where they came from | `/home/ben/Photos/cat.jpg` |
@@ -819,13 +825,18 @@ pub struct FileItem {
 
 `Option<String>` is how Rust says "maybe a string": it is either `Some("…")` or `None`. There is no `null` in Rust, so a value that might be missing has to say so in its type, and code must handle both cases before using it.
 
-Why not keep the `gio::FileInfo` that GIO gives us? Because the folder is listed on a worker thread and GIO objects can't be passed between threads. `FileItem` is plain Rust data, so the compiler is happy to move a whole `Vec<FileItem>` from the worker back to the main thread. The icon is stored as a string and turned back into a `gio::Icon` on the main thread:
+Why not keep the `gio::FileInfo` that GIO gives us? Because the folder is listed on a worker thread and GIO objects can't be passed between threads. `FileItem` is plain Rust data, so the compiler is happy to move a whole `Vec<FileItem>` from the worker back to the main thread. The icons are stored as strings, and the one to draw is turned back into a `gio::Icon` on the main thread:
 
 ```rust
-    pub fn gicon(&self) -> Option<gio::Icon> {
-        self.icon.as_deref().and_then(|s| gio::Icon::for_string(s).ok())
+    /// The icon to draw. GIO ends a colour icon's list of names with the
+    /// one-colour ones, so a theme without the colour icon still shows one.
+    pub fn gicon(&self, full_colour: bool) -> Option<gio::Icon> {
+        let (first, second) = if full_colour { (&self.icon, &self.symbolic_icon) } else { (&self.symbolic_icon, &self.icon) };
+        first.as_ref().or(second.as_ref()).and_then(|s| gio::Icon::for_string(s).ok())
     }
 ```
+
+`full_colour` is the **Full-colour icons** setting. It is passed in because the settings live in a thread-local on the main thread: reading them in `from_info` would make a second copy on the worker.
 
 ### Listing a folder
 
@@ -1689,6 +1700,8 @@ enum Parts {
 
 The registry also lets right-click and drag-and-drop find *which* file is under the mouse. `list_item_at(x, y)` asks GTK for the widget at that point, then walks up its parents until it finds one in `cells`.
 
+**Full-colour icons** uses the registry as well. Switching it doesn't change any `FileItem`, so reloading the folder would find nothing to update ([Putting items on screen](#putting-items-on-screen)). `redraw_icons` goes through the cells instead and sets each icon again. The list itself isn't touched, so the selection and the scroll position stay as they were.
+
 ### Thumbnails
 
 ```rust
@@ -2141,6 +2154,7 @@ The button with four little squares opens the Personalize popover:
 * **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In System theme, Light and Dark mode, Theme means your theme's selection colour; the other modes bring their own (Aero's sky blue, Blocks' moss green, Retro's navy, Bubble Wrap's and Pinball's reds). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
 * **Mode**: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap, Pinball.
 * **Use the system title bar** (applies to new windows).
+* **Full-colour icons**, off by default: files, folders, places and drives use the icon theme's colour icons instead of the one-colour ones. It applies to every open window at once (`Win::redraw_icons` in `pane.rs`). Buttons keep their one-colour icons.
 * **Make Rusty my default file manager**, which calls `integration::make_default` and shows the result in the banner.
 
 ```rust
@@ -3090,6 +3104,7 @@ mod tests {
 | Test | File | What it checks |
 | --- | --- | --- |
 | `split_ext_cases` | `fileops.rs` | extensions, double extensions, dotfiles |
+| `icons_follow_the_setting`, `place_icons_follow_the_setting` | `fileops.rs`, `window/pane.rs` | colour or one-colour icons, and what is used when one is missing |
 | `natural_order` | `fileops.rs` | `File1`, `file2`, `file10` in that order |
 | `links_never_replace_anything` | `fileops.rs` | Create Link picks a free name |
 | `what_runs`, `running_is_for_those_who_can_read`, `runs_and_explains` | `launch.rs` | what counts as a program; running one, and the reasons it can fail |

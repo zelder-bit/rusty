@@ -155,6 +155,15 @@ fn popup_at(pop: &gtk::Popover, parent: &impl IsA<gtk::Widget>, x: f64, y: f64) 
     pop.popup();
 }
 
+/// The icon for a content type, as the "Full-colour icons" setting wants it.
+fn content_icon(ctype: &str) -> gio::Icon {
+    if shared().settings.borrow().full_colour_icons {
+        gio::content_type_get_icon(ctype)
+    } else {
+        gio::content_type_get_symbolic_icon(ctype)
+    }
+}
+
 /// Every open window.
 fn all_windows() -> Vec<Rc<Win>> {
     shared().windows.borrow().clone()

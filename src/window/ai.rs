@@ -3,7 +3,7 @@
 //! in `crate::ai`; this file is the UI. The AI Settings dialog is in
 //! `ai_settings.rs`.
 
-use super::{Select, Win, plural};
+use super::{Select, Win, content_icon, plural};
 use crate::ai::{self, Provider, context, embed, plan, search, words};
 use crate::net::Progress;
 use crate::settings::SearchMode;
@@ -637,7 +637,7 @@ fn hit_row(c: &search::Candidate, root: &Path) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.add_css_class("ai-hit");
     let ctype = fileops::content_type_of(&c.path, c.is_dir);
-    let icon = gtk::Image::from_gicon(&gio::content_type_get_symbolic_icon(&ctype));
+    let icon = gtk::Image::from_gicon(&content_icon(&ctype));
     row.append(&icon);
     let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
     text.set_hexpand(true);

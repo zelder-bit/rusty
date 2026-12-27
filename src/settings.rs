@@ -140,6 +140,8 @@ pub struct Settings {
     pub window: (i32, i32),
     /// Use the window manager's title bar instead of a GTK header bar.
     pub system_titlebar: bool,
+    /// Draw the icon theme's full-colour icons instead of its one-colour ones.
+    pub full_colour_icons: bool,
     /// Look for a new release (at most daily) when Rusty starts.
     pub auto_update_check: bool,
     /// When that check last ran (Unix seconds).
@@ -191,6 +193,7 @@ impl Default for Settings {
             sort_reverse: false,
             window: (1100, 700),
             system_titlebar: true,
+            full_colour_icons: false,
             auto_update_check: true,
             last_update_check: 0,
             ai: AiSettings::default(),
@@ -236,6 +239,7 @@ mod tests {
         assert_eq!(s.sort, SortKey::Size);
         assert_eq!(s.view, View::List);
         assert!(s.system_titlebar);
+        assert!(!s.full_colour_icons);
         assert!(s.auto_update_check);
         assert_eq!(s.ai.provider, "auto");
         let s: Settings = serde_json::from_str(r##"{"ai":{"provider":"cli:opencode","models":{"cli:opencode":"deepseek/deepseek-chat"}}}"##).unwrap();
@@ -249,9 +253,10 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let s = Settings { accent: Accent::Hex("#1f6fd1".into()), sort: SortKey::Modified, ..Default::default() };
+        let s = Settings { accent: Accent::Hex("#1f6fd1".into()), sort: SortKey::Modified, full_colour_icons: true, ..Default::default() };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.accent, s.accent);
         assert_eq!(back.sort, SortKey::Modified);
+        assert!(back.full_colour_icons);
     }
 }
