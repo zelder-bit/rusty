@@ -121,6 +121,45 @@ pub fn list_dir(uri: &str) -> (Vec<FileItem>, Option<glib::Error>, Option<u64>) 
     (items, err, free)
 }
 
+/// The place typed as `text`: a path, `~/…`, an address such as `smb://…`, or
+/// a name inside `base`.
+pub fn parse_location(text: &str, base: &gio::File) -> gio::File {
+    match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            gio::File::for_path(glib::home_dir()).resolve_relative_path(rest.trim_start_matches('/'))
+        }
+        _ if text.starts_with('/') || text.contains(":/") => gio::File::for_parse_name(text),
+        _ => base.resolve_relative_path(text),
+    }
+}
+
+/// A folder inside another, as the location entry offers it.
+#[derive(Debug, PartialEq)]
+pub struct Subfolder {
+    pub name: String,
+    /// As in `FileItem`: a dotfolder, a backup or listed in a `.hidden` file.
+    pub hidden: bool,
+}
+
+/// The folders in `dir`, links to folders included, in the order Rusty lists
+/// them. Empty if it can't be read.
+pub fn subfolders(dir: &Path) -> Vec<Subfolder> {
+    let attrs = "standard::name,standard::type,standard::is-hidden,standard::is-backup";
+    let mut out: Vec<Subfolder> = gio::File::for_path(dir)
+        .enumerate_children(attrs, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+        .into_iter()
+        .flatten()
+        .map_while(Result::ok)
+        .filter(|i| i.file_type() == gio::FileType::Directory)
+        .filter_map(|i| {
+            let name = i.name().into_os_string().into_string().ok()?;
+            Some(Subfolder { hidden: i.is_hidden() || i.is_backup() || name.starts_with('.'), name })
+        })
+        .collect();
+    out.sort_by_cached_key(|f| natural_key(&f.name));
+    out
+}
+
 const DOC: &[&str] = &["application/msword", "application/rtf", "application/vnd.oasis.opendocument.text",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 const SHEET: &[&str] = &["application/vnd.ms-excel", "application/vnd.oasis.opendocument.spreadsheet",
@@ -537,6 +576,40 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "a").unwrap();
         assert!(link(vec![dir.join("a.txt")]).is_empty() && link(vec![dir.join("a.txt")]).is_empty());
         assert_eq!(std::fs::read_link(dir.join("Link to a (2).txt")).unwrap(), dir.join("a.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn typed_locations() {
+        let base = gio::File::for_path("/srv/data");
+        let path = |text: &str| parse_location(text, &base).path().unwrap();
+        let home = glib::home_dir();
+        assert_eq!(path("/etc"), Path::new("/etc"));
+        assert_eq!(path("~"), home);
+        assert_eq!(path("~/Music"), home.join("Music"));
+        assert_eq!(path("photos/2024"), Path::new("/srv/data/photos/2024"));
+        assert_eq!(path("../logs"), Path::new("/srv/logs"));
+        assert_eq!(path("a b.txt"), Path::new("/srv/data/a b.txt"));
+        assert_eq!(path("~backup"), Path::new("/srv/data/~backup"));
+        assert_eq!(path(""), Path::new("/srv/data"));
+        assert_eq!(path("file:///etc/fonts"), Path::new("/etc/fonts"));
+        assert_eq!(path("file:/etc"), Path::new("/etc"));
+    }
+
+    #[test]
+    fn subfolders_only() {
+        let dir = std::env::temp_dir().join(format!("rusty-subfolders-{}", std::process::id()));
+        for d in ["b10", "b2", ".dot", "secret"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("file"), "").unwrap();
+        std::fs::write(dir.join(".hidden"), "secret\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("b2"), dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("file"), dir.join("file link")).unwrap();
+        let found: Vec<_> = subfolders(&dir).into_iter().map(|f| (f.name, f.hidden)).collect();
+        let want = [(".dot", true), ("b2", false), ("b10", false), ("link", false), ("secret", true)];
+        assert_eq!(found, want.map(|(n, h)| (n.to_string(), h)));
+        assert!(subfolders(&dir.join("missing")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

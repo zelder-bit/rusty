@@ -186,15 +186,6 @@ pub fn file_uri(path: &std::path::Path) -> Option<String> {
     glib::filename_to_uri(path, None).ok().map(Into::into)
 }
 
-/// What a name typed in the save bar refers to: a plain name in `cur`, or a
-/// relative, absolute or `~/` path.
-fn save_target(cur: &gio::File, text: &str) -> gio::File {
-    match text.strip_prefix("~/") {
-        Some(rest) => gio::File::for_path(glib::home_dir().join(rest)),
-        None => cur.resolve_relative_path(text),
-    }
-}
-
 impl Win {
     /// Open a picker. The caller makes it transient for its parent and presents it.
     pub fn open_picker(app: &gtk::Application, req: Request, done: impl FnOnce(Option<Picked>) + 'static) -> Rc<Win> {
@@ -336,7 +327,7 @@ impl Win {
     }
 
     fn accept_save(self: &Rc<Self>, name: &str) {
-        let target = save_target(&self.cur(), name);
+        let target = fileops::parse_location(name, &self.cur());
         let kind = |f: &gio::File| f.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE);
         if kind(&target) == gio::FileType::Directory {
             self.navigate(target, true, Select::none());
@@ -426,17 +417,6 @@ mod tests {
         info.set_icon(&icon);
         info.set_symbolic_icon(&icon);
         FileItem::from_info(&gio::File::for_path("/tmp").child(name), &info)
-    }
-
-    #[test]
-    fn save_names_and_paths() {
-        let cur = gio::File::for_path("/srv/docs");
-        let path = |t: &str| save_target(&cur, t).path().unwrap();
-        assert_eq!(path("a b.txt"), std::path::Path::new("/srv/docs/a b.txt"));
-        assert_eq!(path("sub/a.txt"), std::path::Path::new("/srv/docs/sub/a.txt"));
-        assert_eq!(path("/etc/a.txt"), std::path::Path::new("/etc/a.txt"));
-        assert_eq!(path("~/a.txt"), glib::home_dir().join("a.txt"));
-        assert_eq!(path("~a.txt"), std::path::Path::new("/srv/docs/~a.txt"));
     }
 
     #[test]

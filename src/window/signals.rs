@@ -65,20 +65,24 @@ impl Win {
         }));
     }
 
-    /// The typed-location entry: Enter goes there, Escape goes back to the breadcrumbs.
+    /// The typed-location entry: Enter goes there, Escape closes the list of
+    /// matches, then goes back to the breadcrumbs.
     fn connect_location_entry(self: &Rc<Self>) {
         let w = self.weak();
-        self.loc_entry.connect_activate(glib::clone!(#[strong] w, move |e| {
-            if let Some(s) = w.upgrade() {
-                s.on_location(&e.text());
+        self.loc_entry.connect_activate(glib::clone!(#[strong] w, move |_| {
+            let Some(s) = w.upgrade() else { return };
+            if let Some(f) = s.completion.target() {
+                s.on_location(f);
             }
         }));
         let lk = gtk::EventControllerKey::new();
         lk.connect_key_pressed(glib::clone!(#[strong] w, move |_, key, _, _| {
             match w.upgrade() {
                 Some(s) if key == gdk::Key::Escape => {
-                    s.crumb_stack.set_visible_child_name("crumbs");
-                    s.focus_view();
+                    if !s.completion.close() {
+                        s.crumb_stack.set_visible_child_name("crumbs");
+                        s.focus_view();
+                    }
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -223,6 +227,7 @@ impl Win {
                     m.cancel();
                 }
                 s.ctx_popover.unparent();
+                s.completion.unparent();
                 sh.windows.borrow_mut().retain(|x| !Rc::ptr_eq(x, &s));
             }
             glib::Propagation::Proceed

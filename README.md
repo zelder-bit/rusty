@@ -20,7 +20,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 - **File work**: copy, cut and paste (Thunar-compatible clipboard), drag and drop, rename, new files, links, Trash and restore, compress to .zip or .tar.gz, and extract .zip, .7z, .tar (plain, .gz, .xz, .bz2, .zst) and single .gz, .xz, .bz2 or .zst files, with Extract Here or Extract To… in the right-click menu
 - **Properties** (Alt+Enter): size, dates, what a folder holds, the app a type opens with, and permissions, including **Allow running this file as a program**
 - **Run AppImages and programs** by opening them. Rusty asks before allowing a new download to run, and AppImages start even without FUSE set up. Scripts open as text, with **Run** and **Run in Terminal** in the right-click menu
-- **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`)
+- **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`) with autocomplete for folders
 - **Personalize**: an accent colour and eight modes: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap and Pinball. **Full-colour icons** draws files, folders and drives in your icon theme's own colours
 - **XFCE integration**: shows up in *Default Applications*, and opens for "Show in folder" from Firefox, Chromium and Flatpak apps
 - **Open and save dialogs** (optional): choose files for other apps in Rusty, with your tiles, pane and mode
@@ -86,7 +86,7 @@ Your GTK theme's colours only apply if it ships a `gtk-4.0` folder (Greybird doe
 | Backspace, Alt+Up | Parent folder |
 | Alt+Left / Alt+Right | Back / forward |
 | Alt+Home | Home folder |
-| Ctrl+L | Type a location |
+| Ctrl+L | Type a location: Tab completes it, Up / Down pick a folder from the list |
 | Ctrl+F or just type | Filter |
 | Ctrl+Enter in the filter | Search with AI |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |

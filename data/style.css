@@ -254,8 +254,13 @@ popover modelbutton:hover { background: @rusty_accent; color: white; }
 .swatch.swatch-theme { background-color: @@theme_accent@@; }
 .swatch.chosen { box-shadow: inset 0 0 0 3px @@fg@@; }
 .settings-title { font-size: 18px; font-weight: 300; padding: 4px 12px; }
+/* Autocomplete under the location entry */
+popover.completions listview > row { padding: 0; border-radius: 0; outline: none; }
+popover.completions listview > row label { padding: 6px 14px; }
+popover.completions listview > row:hover { background: @@hover@@; }
+popover.completions listview > row:selected { background: @rusty_accent; color: white; }
 /* Themes that frame every scroller would draw a box inside the popover. */
-.settings-scroll, .settings-scroll > viewport { border: none; box-shadow: none; background: none; }
+.settings-scroll, .settings-scroll > viewport, popover.completions scrolledwindow { border: none; box-shadow: none; background: none; }
 .settings-box { padding: 6px 12px 12px 12px; }
 .settings-box togglebutton, .settings-box checkbutton { border-radius: 0; }
 .settings-box togglebutton:checked { background: @rusty_accent; color: white; }
