@@ -4,7 +4,7 @@
 //! GTK's own `GtkEntryCompletion` is deprecated, so this is a popover with a
 //! list. The entry keeps keyboard focus throughout; the list never takes it.
 
-use crate::fileops;
+use crate::fileops::{self, Subfolder};
 use crate::shared;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
@@ -20,11 +20,11 @@ enum Then {
     Complete,
 }
 
-/// The names of a folder's subfolders.
-enum Names {
+/// What is in a folder.
+enum Contents {
     /// Still being read, and what to do once they are.
     Reading(Then),
-    Read(Vec<String>),
+    Read(Vec<Subfolder>),
 }
 
 /// The typed text, taken apart.
@@ -47,7 +47,7 @@ pub(super) struct Completion {
     /// The folder the window shows; names typed on their own are looked up here.
     base: RefCell<gio::File>,
     /// The folder being typed in, kept so that it is read only once.
-    listing: RefCell<Option<(gio::File, Names)>>,
+    listing: RefCell<Option<(gio::File, Contents)>>,
 }
 
 impl Completion {
@@ -177,15 +177,17 @@ impl Completion {
         self.entry.add_controller(keys);
     }
 
-    /// Close the list on a click anywhere else in the window. Most of it
+    /// Close the list on a click in the window outside the entry. Most of it
     /// doesn't take focus, so the entry keeping it says nothing.
     fn connect_window(self: &Rc<Self>, window: &gtk::ApplicationWindow) {
         let click = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
         let weak = Rc::downgrade(self);
-        click.connect_pressed(glib::clone!(#[weak] window, move |g, _, _, _| {
+        click.connect_pressed(glib::clone!(#[weak] window, move |g, _, x, y| {
+            let Some(c) = weak.upgrade() else { return };
             // Clicks in the list come by here too, from its own surface.
-            let in_window = g.current_event().and_then(|e| e.surface()) == window.surface();
-            if let Some(c) = weak.upgrade().filter(|_| in_window) {
+            let in_list = g.current_event().and_then(|e| e.surface()) != window.surface();
+            let in_entry = window.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|w| w == c.entry || w.is_ancestor(&c.entry));
+            if !in_list && !in_entry {
                 c.close();
             }
         }));
@@ -195,8 +197,8 @@ impl Completion {
     fn on_key(self: &Rc<Self>, key: gdk::Key) -> glib::Propagation {
         let open = self.popover.is_visible();
         match key {
-            gdk::Key::Down | gdk::Key::KP_Down if open => self.move_pick(1),
-            gdk::Key::Up | gdk::Key::KP_Up if open => self.move_pick(self.matches.n_items()),
+            gdk::Key::Down | gdk::Key::KP_Down if open => self.move_pick(true),
+            gdk::Key::Up | gdk::Key::KP_Up if open => self.move_pick(false),
             gdk::Key::Down | gdk::Key::KP_Down => self.offer(Then::Show),
             // Shift+Tab is ISO_Left_Tab, and still moves focus. So does Tab
             // where nothing is offered, such as in a network address.
@@ -231,18 +233,18 @@ impl Completion {
             return;
         };
         match &mut *self.listing.borrow_mut() {
-            Some((folder, names)) if folder.equal(&typed.folder) => match names {
-                Names::Reading(next) => {
+            Some((folder, contents)) if folder.equal(&typed.folder) => match contents {
+                Contents::Reading(next) => {
                     *next = then;
                     return;
                 }
-                Names::Read(names) => {
+                Contents::Read(folders) => {
                     let hidden = shared().settings.borrow().show_hidden;
-                    self.set_matches(&matching(names, &typed.start, hidden));
+                    self.set_matches(&matching(folders, &typed.start, hidden));
                 }
             },
             listing => {
-                *listing = Some((typed.folder.clone(), Names::Reading(then)));
+                *listing = Some((typed.folder.clone(), Contents::Reading(then)));
                 self.close();
                 self.read(typed.folder);
                 return;
@@ -258,12 +260,12 @@ impl Completion {
         let Some(path) = folder.path() else { return };
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let names = gio::spawn_blocking(move || fileops::subfolder_names(&path)).await.unwrap_or_default();
+            let folders = gio::spawn_blocking(move || fileops::subfolders(&path)).await.unwrap_or_default();
             let Some(c) = weak.upgrade() else { return };
             let then = match c.listing.borrow_mut().as_mut() {
-                Some((f, state)) if f.equal(&folder) => match std::mem::replace(state, Names::Read(names)) {
-                    Names::Reading(then) => then,
-                    Names::Read(_) => return, // left and came back: an earlier read got here first
+                Some((f, state)) if f.equal(&folder) => match std::mem::replace(state, Contents::Read(folders)) {
+                    Contents::Reading(then) => then,
+                    Contents::Read(_) => return, // left and came back: an earlier read got here first
                 },
                 _ => return, // another folder is being typed by now
             };
@@ -291,10 +293,11 @@ impl Completion {
         self.scroll_to(0);
     }
 
-    /// Move the pick by `step` rows, wrapping round. The spot after the last
+    /// Move the pick a row down or up, wrapping round. The spot after the last
     /// row stands for "nothing picked", as GTK unselects when given it.
-    fn move_pick(&self, step: u32) {
+    fn move_pick(&self, down: bool) {
         let none = self.matches.n_items();
+        let step = if down { 1 } else { none }; // `none` steps on is one step back
         let next = (self.selection.selected().min(none) + step) % (none + 1);
         self.selection.set_selected(next);
         if next != none {
@@ -338,15 +341,15 @@ fn split_typed(text: &str) -> (&str, &str) {
     text.split_at(text.rfind('/').map_or(0, |i| i + 1))
 }
 
-/// The names beginning with `start`, ignoring case. Hidden ones only count
-/// when asked for, by the setting or by typing the dot.
-fn matching<'a>(names: &'a [String], start: &str, show_hidden: bool) -> Vec<&'a str> {
-    let hidden = show_hidden || start.starts_with('.');
+/// The names beginning with `start`, ignoring case. Folders the window hides
+/// only count when the setting shows them, or on typing a dot.
+fn matching<'a>(folders: &'a [Subfolder], start: &str, show_hidden: bool) -> Vec<&'a str> {
+    let show_hidden = show_hidden || start.starts_with('.');
     let start = start.to_lowercase();
-    names
+    folders
         .iter()
-        .map(String::as_str)
-        .filter(|n| (hidden || !n.starts_with('.')) && n.to_lowercase().starts_with(&start))
+        .filter(|f| (show_hidden || !f.hidden) && f.name.to_lowercase().starts_with(&start))
+        .map(|f| f.name.as_str())
         .collect()
 }
 
@@ -374,8 +377,9 @@ mod tests {
     }
 
     #[test]
-    fn matches_ignore_case_and_hide_dotfolders() {
-        let names = ["Documents", "Downloads", "Music", ".config", ".cache"].map(String::from);
+    fn matches_ignore_case_and_skip_hidden_folders() {
+        let names = [("Documents", false), ("Downloads", false), ("Music", false), ("Secret", true), (".config", true)]
+            .map(|(name, hidden)| Subfolder { name: name.into(), hidden });
         assert_eq!(matching(&names, "do", false), ["Documents", "Downloads"]);
         assert_eq!(matching(&names, "", false), ["Documents", "Downloads", "Music"]);
         assert_eq!(matching(&names, "", true).len(), 5);

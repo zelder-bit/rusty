@@ -128,27 +128,36 @@ pub fn parse_location(text: &str, base: &gio::File) -> gio::File {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
             gio::File::for_path(glib::home_dir()).resolve_relative_path(rest.trim_start_matches('/'))
         }
-        _ if text.starts_with('/') || text.contains("://") => gio::File::for_parse_name(text),
+        _ if text.starts_with('/') || text.contains(":/") => gio::File::for_parse_name(text),
         _ => base.resolve_relative_path(text),
     }
 }
 
-/// The names of the folders in `dir`, links to folders included, in the order
-/// Rusty lists them. Empty if it can't be read.
-pub fn subfolder_names(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
+/// A folder inside another, as the location entry offers it.
+#[derive(Debug, PartialEq)]
+pub struct Subfolder {
+    pub name: String,
+    /// As in `FileItem`: a dotfolder, a backup or listed in a `.hidden` file.
+    pub hidden: bool,
+}
+
+/// The folders in `dir`, links to folders included, in the order Rusty lists
+/// them. Empty if it can't be read.
+pub fn subfolders(dir: &Path) -> Vec<Subfolder> {
+    let attrs = "standard::name,standard::type,standard::is-hidden,standard::is-backup";
+    let mut out: Vec<Subfolder> = gio::File::for_path(dir)
+        .enumerate_children(attrs, gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
         .into_iter()
         .flatten()
-        .flatten()
-        .filter(|e| match e.file_type() {
-            Ok(t) if t.is_symlink() => e.path().is_dir(),
-            Ok(t) => t.is_dir(),
-            Err(_) => false,
+        .map_while(Result::ok)
+        .filter(|i| i.file_type() == gio::FileType::Directory)
+        .filter_map(|i| {
+            let name = i.name().into_os_string().into_string().ok()?;
+            Some(Subfolder { hidden: i.is_hidden() || i.is_backup() || name.starts_with('.'), name })
         })
-        .filter_map(|e| e.file_name().into_string().ok())
         .collect();
-    names.sort_by_cached_key(|n| natural_key(n));
-    names
+    out.sort_by_cached_key(|f| natural_key(&f.name));
+    out
 }
 
 const DOC: &[&str] = &["application/msword", "application/rtf", "application/vnd.oasis.opendocument.text",
@@ -580,22 +589,27 @@ mod tests {
         assert_eq!(path("~/Music"), home.join("Music"));
         assert_eq!(path("photos/2024"), Path::new("/srv/data/photos/2024"));
         assert_eq!(path("../logs"), Path::new("/srv/logs"));
+        assert_eq!(path("a b.txt"), Path::new("/srv/data/a b.txt"));
         assert_eq!(path("~backup"), Path::new("/srv/data/~backup"));
         assert_eq!(path(""), Path::new("/srv/data"));
         assert_eq!(path("file:///etc/fonts"), Path::new("/etc/fonts"));
+        assert_eq!(path("file:/etc"), Path::new("/etc"));
     }
 
     #[test]
     fn subfolders_only() {
         let dir = std::env::temp_dir().join(format!("rusty-subfolders-{}", std::process::id()));
-        for d in ["b10", "b2", ".hidden"] {
+        for d in ["b10", "b2", ".dot", "secret"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         std::fs::write(dir.join("file"), "").unwrap();
+        std::fs::write(dir.join(".hidden"), "secret\n").unwrap();
         std::os::unix::fs::symlink(dir.join("b2"), dir.join("link")).unwrap();
         std::os::unix::fs::symlink(dir.join("file"), dir.join("file link")).unwrap();
-        assert_eq!(subfolder_names(&dir), [".hidden", "b2", "b10", "link"]);
-        assert!(subfolder_names(&dir.join("missing")).is_empty());
+        let found: Vec<_> = subfolders(&dir).into_iter().map(|f| (f.name, f.hidden)).collect();
+        let want = [(".dot", true), ("b2", false), ("b10", false), ("link", false), ("secret", true)];
+        assert_eq!(found, want.map(|(n, h)| (n.to_string(), h)));
+        assert!(subfolders(&dir.join("missing")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
