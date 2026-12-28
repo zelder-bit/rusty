@@ -4,6 +4,7 @@
 //! The rest of the window lives in submodules, all as `impl Win` blocks:
 //! `layout` (building the widgets), `signals` (hooking them up, clicks and
 //! activations), `navigation` (history, breadcrumbs, location, folder watch),
+//! `completion` (autocomplete for the typed location),
 //! `listing` (loading, sorting, filter and status bar), `banner`, `views`
 //! (tiles, details list, thumbnails, drag source), `pane` (sidebar),
 //! `personalize` (accent/mode popover), `chats` (the recent chats panel),
@@ -17,6 +18,7 @@ mod ai_settings;
 mod banner;
 mod chats;
 mod clipboard;
+mod completion;
 mod launch;
 mod layout;
 mod listing;
@@ -84,6 +86,7 @@ pub struct Win {
     crumbs: gtk::Box,
     crumb_stack: gtk::Stack,
     loc_entry: gtk::Entry,
+    completion: Rc<completion::Completion>,
     search_revealer: gtk::Revealer,
     search: gtk::SearchEntry,
     btn_search: gtk::ToggleButton,

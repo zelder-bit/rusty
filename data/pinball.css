@@ -288,6 +288,7 @@ popover modelbutton:hover, popover.menu modelbutton:hover, popover.menu modelbut
   background-color: @pin_yellow;
   color: @pin_ink;
 }
+popover.completions listview > row:selected { color: @pin_on_accent; }
 window.rusty .swatch { border-radius: 999px; }
 window.rusty .swatch.chosen { box-shadow: inset 0 0 0 3px @pin_cream, 0 0 7px 1px rgba(255,205,70,0.9); }
 window.rusty .settings-box button:not(.swatch),

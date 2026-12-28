@@ -177,11 +177,7 @@ impl Win {
         if text.is_empty() {
             return;
         }
-        let expanded = match text.strip_prefix('~') {
-            Some(rest) => format!("{}{}", glib::home_dir().display(), rest),
-            None => text.to_string(),
-        };
-        let f = gio::File::for_parse_name(&expanded);
+        let f = fileops::parse_location(text, &self.cur());
         if f.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) == gio::FileType::Regular {
             // A file: show its folder with the file selected.
             if let (Some(parent), Some(name)) = (f.parent(), file_name(&f)) {

@@ -121,6 +121,36 @@ pub fn list_dir(uri: &str) -> (Vec<FileItem>, Option<glib::Error>, Option<u64>) 
     (items, err, free)
 }
 
+/// The place typed as `text`: a path, `~/…`, an address such as `smb://…`, or
+/// a name inside `base`.
+pub fn parse_location(text: &str, base: &gio::File) -> gio::File {
+    match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
+            gio::File::for_path(glib::home_dir()).resolve_relative_path(rest.trim_start_matches('/'))
+        }
+        _ if text.starts_with('/') || text.contains("://") => gio::File::for_parse_name(text),
+        _ => base.resolve_relative_path(text),
+    }
+}
+
+/// The names of the folders in `dir`, links to folders included, in the order
+/// Rusty lists them. Empty if it can't be read.
+pub fn subfolder_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| match e.file_type() {
+            Ok(t) if t.is_symlink() => e.path().is_dir(),
+            Ok(t) => t.is_dir(),
+            Err(_) => false,
+        })
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort_by_cached_key(|n| natural_key(n));
+    names
+}
+
 const DOC: &[&str] = &["application/msword", "application/rtf", "application/vnd.oasis.opendocument.text",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 const SHEET: &[&str] = &["application/vnd.ms-excel", "application/vnd.oasis.opendocument.spreadsheet",
@@ -537,6 +567,35 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "a").unwrap();
         assert!(link(vec![dir.join("a.txt")]).is_empty() && link(vec![dir.join("a.txt")]).is_empty());
         assert_eq!(std::fs::read_link(dir.join("Link to a (2).txt")).unwrap(), dir.join("a.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn typed_locations() {
+        let base = gio::File::for_path("/srv/data");
+        let path = |text: &str| parse_location(text, &base).path().unwrap();
+        let home = glib::home_dir();
+        assert_eq!(path("/etc"), Path::new("/etc"));
+        assert_eq!(path("~"), home);
+        assert_eq!(path("~/Music"), home.join("Music"));
+        assert_eq!(path("photos/2024"), Path::new("/srv/data/photos/2024"));
+        assert_eq!(path("../logs"), Path::new("/srv/logs"));
+        assert_eq!(path("~backup"), Path::new("/srv/data/~backup"));
+        assert_eq!(path(""), Path::new("/srv/data"));
+        assert_eq!(path("file:///etc/fonts"), Path::new("/etc/fonts"));
+    }
+
+    #[test]
+    fn subfolders_only() {
+        let dir = std::env::temp_dir().join(format!("rusty-subfolders-{}", std::process::id()));
+        for d in ["b10", "b2", ".hidden"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("file"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("b2"), dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("file"), dir.join("file link")).unwrap();
+        assert_eq!(subfolder_names(&dir), [".hidden", "b2", "b10", "link"]);
+        assert!(subfolder_names(&dir.join("missing")).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

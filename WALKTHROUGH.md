@@ -126,6 +126,7 @@ rusty/
 │       ├── mod.rs          the Win struct, its constructor and shared helpers
 │       ├── layout.rs       building the window's widgets
 │       ├── signals.rs      hooking the widgets up; clicks and activations
+│       ├── completion.rs   autocomplete for the location entry
 │       ├── navigation.rs   history, breadcrumbs, the location entry, watching the folder
 │       ├── listing.rs      loading a folder, sorting, the sort header, filter and status bar
 │       ├── banner.rs       the message banner
@@ -1518,6 +1519,12 @@ The extra mouse buttons on the side of many mice work too: button 8 is Back and 
 ```
 
 Walk up from the current folder to its parents, stopping at your home folder, then reverse the list. In `/home/ben/Photos/2024` you get **Home › Photos › 2024**, not **/ › home › ben › Photos › 2024**. Outside your home folder it goes all the way to **File System**. The pencil button at the end (or Ctrl+L) swaps the breadcrumbs for a text box where you can type `~/Music`, `/etc` or `smb://nas/share`.
+
+### Autocomplete
+
+`completion.rs` offers matching folders while you type there. It is a `gtk::Popover` holding a list, because GTK's own `EntryCompletion` is deprecated. The text is split at its last `/`: the part before names the folder to look in, the part after is the start of a name. The folder is read once on a worker thread, and its names are kept while you type within it, so each key only filters a list in memory. If you've moved on to another folder by the time a slow one is read, its result is dropped.
+
+Tab fills in the picked folder, or the only match, or as much as all the matches share. Up and Down pick, and Enter goes to the pick, or to what you typed if there is none. The keyboard focus stays in the text box throughout. Only local folders are offered, since a network one can be slow or ask for a password.
 
 ### Loading a folder, and the generation counter
 

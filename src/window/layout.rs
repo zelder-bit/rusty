@@ -1,6 +1,6 @@
 //! Building the window's widgets.
 
-use super::{State, Win, ai, chats, menus, personalize, picker, smart_drop, views};
+use super::{State, Win, ai, chats, completion::Completion, menus, personalize, picker, smart_drop, views};
 use crate::fileops::FileItem;
 use crate::settings::{SortKey, View};
 use crate::shared;
@@ -95,6 +95,7 @@ impl Win {
             .placeholder_text("Type a location, e.g. ~/Documents or smb://server/share")
             .build();
         crumb_stack.add_named(&loc_entry, Some("entry"));
+        let completion = Completion::new(&loc_entry, &window, folder.clone());
         main.append(&crumb_stack);
 
         let search_revealer = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideDown).build();
@@ -120,6 +121,7 @@ impl Win {
             crumbs,
             crumb_stack,
             loc_entry,
+            completion,
             search_revealer,
             search,
             btn_search: hdr.btn_search,
