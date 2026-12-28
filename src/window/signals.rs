@@ -69,14 +69,10 @@ impl Win {
     /// matches, then goes back to the breadcrumbs.
     fn connect_location_entry(self: &Rc<Self>) {
         let w = self.weak();
-        self.loc_entry.connect_activate(glib::clone!(#[strong] w, move |e| {
+        self.loc_entry.connect_activate(glib::clone!(#[strong] w, move |_| {
             let Some(s) = w.upgrade() else { return };
-            match s.completion.picked() {
-                Some(folder) => {
-                    s.navigate(folder, true, Select::none());
-                    s.focus_view();
-                }
-                None => s.on_location(&e.text()),
+            if let Some(f) = s.completion.target() {
+                s.on_location(f);
             }
         }));
         let lk = gtk::EventControllerKey::new();

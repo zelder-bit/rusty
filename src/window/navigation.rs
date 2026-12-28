@@ -172,12 +172,7 @@ impl Win {
         self.st.borrow_mut().monitor = Some(m);
     }
 
-    pub(super) fn on_location(self: &Rc<Self>, text: &str) {
-        let text = text.trim();
-        if text.is_empty() {
-            return;
-        }
-        let f = fileops::parse_location(text, &self.cur());
+    pub(super) fn on_location(self: &Rc<Self>, f: gio::File) {
         if f.query_file_type(gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE) == gio::FileType::Regular {
             // A file: show its folder with the file selected.
             if let (Some(parent), Some(name)) = (f.parent(), file_name(&f)) {

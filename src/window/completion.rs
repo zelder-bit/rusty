@@ -8,14 +8,33 @@ use crate::fileops;
 use crate::shared;
 
 use gtk::{gdk, gio, glib, pango, prelude::*};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The folder whose subfolders are being offered.
-struct Listing {
+/// What to do with the matches.
+#[derive(Clone, Copy)]
+enum Then {
+    /// List them, after typing or Down.
+    Show,
+    /// Fill in what they share, for Tab.
+    Complete,
+}
+
+/// The names of a folder's subfolders.
+enum Names {
+    /// Still being read, and what to do once they are.
+    Reading(Then),
+    Read(Vec<String>),
+}
+
+/// The typed text, taken apart.
+struct Typed {
+    /// The folder to look in.
     folder: gio::File,
-    /// Its subfolders' names, or `None` while they are still being read.
-    names: Option<Vec<String>>,
+    /// The text that names it, up to the last `/`.
+    dir: String,
+    /// The start of a name in it.
+    start: String,
 }
 
 pub(super) struct Completion {
@@ -27,10 +46,8 @@ pub(super) struct Completion {
     selection: gtk::SingleSelection,
     /// The folder the window shows; names typed on their own are looked up here.
     base: RefCell<gio::File>,
-    /// Kept while typing within one folder, so it is read only once.
-    listing: RefCell<Option<Listing>>,
-    /// Tab was pressed before the folder was read: complete once it is.
-    tab_waiting: Cell<bool>,
+    /// The folder being typed in, kept so that it is read only once.
+    listing: RefCell<Option<(gio::File, Names)>>,
 }
 
 impl Completion {
@@ -64,7 +81,6 @@ impl Completion {
             selection,
             base: RefCell::new(base),
             listing: RefCell::new(None),
-            tab_waiting: Cell::new(false),
         });
         c.list.set_factory(Some(&c.row_factory()));
         c.connect_entry();
@@ -81,10 +97,14 @@ impl Completion {
         self.listing.replace(None);
     }
 
-    /// The folder picked in the list, if any.
-    pub(super) fn picked(&self) -> Option<gio::File> {
-        let name = self.picked_name()?;
-        Some(self.listing.borrow().as_ref()?.folder.child(name))
+    /// Where Enter goes: the folder picked in the list, else what was typed.
+    pub(super) fn target(&self) -> Option<gio::File> {
+        if let (Some(name), Some((folder, _))) = (self.picked(), self.listing.borrow().as_ref()) {
+            return Some(folder.child(name));
+        }
+        let text = self.entry.text();
+        let text = text.trim();
+        (!text.is_empty()).then(|| fileops::parse_location(text, &self.base.borrow()))
     }
 
     /// Hide the list. Returns whether it was open.
@@ -133,12 +153,11 @@ impl Completion {
         let weak = Rc::downgrade(self);
         self.entry.connect_changed(glib::clone!(#[strong] weak, move |e| {
             let Some(c) = weak.upgrade() else { return };
-            c.tab_waiting.set(false);
             // Set by `start`, or emptied: there's nothing to complete yet.
             if !c.has_focus() || e.text().is_empty() {
                 c.close();
-            } else if c.refresh() {
-                c.show();
+            } else {
+                c.offer(Then::Show);
             }
         }));
 
@@ -174,24 +193,18 @@ impl Completion {
     }
 
     fn on_key(self: &Rc<Self>, key: gdk::Key) -> glib::Propagation {
+        let open = self.popover.is_visible();
         match key {
+            gdk::Key::Down | gdk::Key::KP_Down if open => self.move_pick(1),
+            gdk::Key::Up | gdk::Key::KP_Up if open => self.move_pick(self.matches.n_items()),
+            gdk::Key::Down | gdk::Key::KP_Down => self.offer(Then::Show),
             // Shift+Tab is ISO_Left_Tab, and still moves focus. So does Tab
-            // where there is nothing to offer, such as a network address.
-            gdk::Key::Tab if self.typed().is_some() => {
-                // Refreshing would undo the pick, and with one there's no need to.
-                if self.picked_name().is_some() || self.refresh() {
-                    self.complete();
-                } else {
-                    self.tab_waiting.set(true);
-                }
-            }
-            gdk::Key::Down | gdk::Key::KP_Down if self.popover.is_visible() => self.move_pick(1),
-            gdk::Key::Up | gdk::Key::KP_Up if self.popover.is_visible() => self.move_pick(-1),
-            gdk::Key::Down | gdk::Key::KP_Down => {
-                if self.refresh() {
-                    self.show();
-                }
-            }
+            // where nothing is offered, such as in a network address.
+            gdk::Key::Tab => match (self.typed(), self.picked()) {
+                (Some(typed), Some(name)) => self.fill(&typed, &format!("{name}/")),
+                (Some(_), None) => self.offer(Then::Complete),
+                (None, _) => return glib::Propagation::Proceed,
+            },
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
@@ -201,56 +214,63 @@ impl Completion {
         self.entry.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN)
     }
 
-    /// The local folder being typed in, the text that names it, and the start
-    /// of the name after that. Network folders can be slow or ask for a
-    /// password, so they aren't offered.
-    fn typed(&self) -> Option<(gio::File, String, String)> {
+    /// The text taken apart, if it is in a local folder. Network folders can
+    /// be slow or ask for a password, so they aren't offered.
+    fn typed(&self) -> Option<Typed> {
         let text = self.entry.text();
-        let (dir, start) = split_typed(&text);
+        let (dir, start) = split_typed(text.trim_start());
         let folder = fileops::parse_location(dir, &self.base.borrow());
-        folder.is_native().then(|| (folder, dir.to_string(), start.to_string()))
+        folder.is_native().then(|| Typed { folder, dir: dir.into(), start: start.into() })
     }
 
-    /// Bring the matches up to date with the text. Returns whether they are:
-    /// a folder not read yet is read first, and `listed` carries on from there.
-    fn refresh(self: &Rc<Self>) -> bool {
-        let Some((folder, _, start)) = self.typed() else {
-            self.set_matches(&[]);
-            return true;
+    /// Find the folders matching the text, then show or complete them. A
+    /// folder not read yet is read first, off the UI thread.
+    fn offer(self: &Rc<Self>, then: Then) {
+        let Some(typed) = self.typed() else {
+            self.close();
+            return;
         };
-        if let Some(l) = self.listing.borrow().as_ref().filter(|l| l.folder.equal(&folder)) {
-            let Some(names) = &l.names else { return false };
-            let hidden = shared().settings.borrow().show_hidden;
-            self.set_matches(&matching(names, &start, hidden));
-            return true;
+        match &mut *self.listing.borrow_mut() {
+            Some((folder, names)) if folder.equal(&typed.folder) => match names {
+                Names::Reading(next) => {
+                    *next = then;
+                    return;
+                }
+                Names::Read(names) => {
+                    let hidden = shared().settings.borrow().show_hidden;
+                    self.set_matches(&matching(names, &typed.start, hidden));
+                }
+            },
+            listing => {
+                *listing = Some((typed.folder.clone(), Names::Reading(then)));
+                self.close();
+                self.read(typed.folder);
+                return;
+            }
         }
-        self.close();
-        self.set_matches(&[]);
-        self.listing.replace(Some(Listing { folder: folder.clone(), names: None }));
+        match then {
+            Then::Show => self.show(),
+            Then::Complete => self.complete(&typed),
+        }
+    }
+
+    fn read(self: &Rc<Self>, folder: gio::File) {
+        let Some(path) = folder.path() else { return };
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let Some(path) = folder.path() else { return };
             let names = gio::spawn_blocking(move || fileops::subfolder_names(&path)).await.unwrap_or_default();
-            if let Some(c) = weak.upgrade() {
-                c.listed(&folder, names);
+            let Some(c) = weak.upgrade() else { return };
+            let then = match c.listing.borrow_mut().as_mut() {
+                Some((f, state)) if f.equal(&folder) => match std::mem::replace(state, Names::Read(names)) {
+                    Names::Reading(then) => then,
+                    Names::Read(_) => return, // left and came back: an earlier read got here first
+                },
+                _ => return, // another folder is being typed by now
+            };
+            if c.has_focus() {
+                c.offer(then);
             }
         });
-        false
-    }
-
-    fn listed(self: &Rc<Self>, folder: &gio::File, names: Vec<String>) {
-        match self.listing.borrow_mut().as_mut() {
-            Some(l) if l.folder.equal(folder) => l.names = Some(names),
-            _ => return, // another folder is being typed by now
-        }
-        if !self.has_focus() || !self.refresh() {
-            return;
-        }
-        if self.tab_waiting.take() {
-            self.complete();
-        } else {
-            self.show();
-        }
     }
 
     fn set_matches(&self, names: &[&str]) {
@@ -271,19 +291,14 @@ impl Completion {
         self.scroll_to(0);
     }
 
-    /// Move the pick by one, through "nothing picked" at either end.
-    fn move_pick(&self, by: i64) {
-        let n = i64::from(self.matches.n_items());
-        let now = match self.selection.selected() {
-            gtk::INVALID_LIST_POSITION => n,
-            i => i64::from(i),
-        };
-        let next = (now + by).rem_euclid(n + 1);
-        if next == n {
-            self.selection.set_selected(gtk::INVALID_LIST_POSITION);
-        } else {
-            self.selection.set_selected(next as u32);
-            self.scroll_to(next as u32);
+    /// Move the pick by `step` rows, wrapping round. The spot after the last
+    /// row stands for "nothing picked", as GTK unselects when given it.
+    fn move_pick(&self, step: u32) {
+        let none = self.matches.n_items();
+        let next = (self.selection.selected().min(none) + step) % (none + 1);
+        self.selection.set_selected(next);
+        if next != none {
+            self.scroll_to(next);
         }
     }
 
@@ -292,31 +307,29 @@ impl Completion {
         let _ = self.list.activate_action("list.scroll-to-item", Some(&pos.to_variant()));
     }
 
-    fn picked_name(&self) -> Option<glib::GString> {
+    fn picked(&self) -> Option<glib::GString> {
         self.selection.selected_item().and_downcast::<gtk::StringObject>().map(|s| s.string())
     }
 
-    /// Tab: fill in the picked or only folder, or as much as all matches share.
-    fn complete(&self) {
-        let Some((_, dir, start)) = self.typed() else { return };
+    /// Tab with nothing picked: fill in the only match, or as much as all share.
+    fn complete(&self, typed: &Typed) {
         let names: Vec<glib::GString> = (0..self.matches.n_items()).filter_map(|i| self.matches.string(i)).collect();
-        let whole = self.picked_name().or_else(|| match names.as_slice() {
-            [only] => Some(only.clone()),
-            _ => None,
-        });
-        let filled = match whole {
-            Some(name) => format!("{name}/"),
-            None => shared_start(&names),
+        let filled = match names.as_slice() {
+            [] => return self.entry.error_bell(),
+            [only] => format!("{only}/"),
+            _ => shared_start(&names),
         };
-        if filled.chars().count() > start.chars().count() {
-            // Changing the text offers what comes next.
-            self.entry.set_text(&format!("{dir}{filled}"));
-            self.entry.set_position(-1);
-        } else if names.is_empty() {
-            self.entry.error_bell();
+        if filled.chars().count() > typed.start.chars().count() {
+            self.fill(typed, &filled);
         } else {
             self.show();
         }
+    }
+
+    /// Put `name` in place of the start typed. The change offers what comes next.
+    fn fill(&self, typed: &Typed, name: &str) {
+        self.entry.set_text(&format!("{}{name}", typed.dir));
+        self.entry.set_position(-1);
     }
 }
 
