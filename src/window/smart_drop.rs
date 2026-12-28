@@ -7,7 +7,7 @@
 //! Dropping anywhere else in the window works as before: straight into the
 //! folder (or the folder tile) under the pointer.
 
-use super::{Select, Win, plural};
+use super::{Select, Win, content_icon, plural};
 use crate::ai::{self, context, placement};
 use crate::dialog::ScrollDialog;
 use crate::fileops;
@@ -273,7 +273,7 @@ impl PickRow {
         let check = gtk::CheckButton::builder().active(item.pick.is_some()).build();
         top.append(&check);
         let ctype = fileops::content_type_of(&item.path, item.path.is_dir());
-        top.append(&gtk::Image::from_gicon(&gio::content_type_get_symbolic_icon(&ctype)));
+        top.append(&gtk::Image::from_gicon(&content_icon(&ctype)));
         let name = item.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let l = gtk::Label::builder()
             .label(&name)

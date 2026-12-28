@@ -21,8 +21,17 @@ struct PaneRow<'a> {
     eject: Option<gio::Mount>,
 }
 
-fn themed(name: &str) -> gio::Icon {
-    gio::ThemedIcon::new(name).upcast()
+/// A place's icon. In full colour, a theme without `folder-music` gives its
+/// `folder`, and GIO adds the one-colour names after that. Not for `user-home`:
+/// its plainer form is `user`, a person.
+fn place_icon(full_colour: bool, name: &str) -> gio::Icon {
+    if full_colour && name.starts_with("folder") {
+        gio::ThemedIcon::with_default_fallbacks(name).upcast()
+    } else if full_colour {
+        gio::ThemedIcon::new(name).upcast()
+    } else {
+        gio::ThemedIcon::new(&format!("{name}-symbolic")).upcast()
+    }
 }
 
 /// Every place appears once: compare canonical paths (or URIs when not local).
@@ -38,6 +47,8 @@ impl Win {
         clear_box(&self.pane);
         let mut buttons = vec![];
         let mut seen = HashSet::new();
+        let full_colour = shared().settings.borrow().full_colour_icons;
+        let place = |name: &str| place_icon(full_colour, name);
         let mut first_time = |f: &gio::File| seen.insert(place_key(f));
 
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -68,30 +79,30 @@ impl Win {
         first_time(&home);
         add(PaneRow {
             label: "Home",
-            icon: themed("user-home-symbolic"),
+            icon: place("user-home"),
             target: PaneTarget::Folder { file: home, pinned: false },
             eject: None,
         });
         for (dir, icon) in [
-            (glib::UserDirectory::Desktop, "user-desktop-symbolic"),
-            (glib::UserDirectory::Documents, "folder-documents-symbolic"),
-            (glib::UserDirectory::Downloads, "folder-download-symbolic"),
-            (glib::UserDirectory::Pictures, "folder-pictures-symbolic"),
-            (glib::UserDirectory::Music, "folder-music-symbolic"),
-            (glib::UserDirectory::Videos, "folder-videos-symbolic"),
+            (glib::UserDirectory::Desktop, "user-desktop"),
+            (glib::UserDirectory::Documents, "folder-documents"),
+            (glib::UserDirectory::Downloads, "folder-download"),
+            (glib::UserDirectory::Pictures, "folder-pictures"),
+            (glib::UserDirectory::Music, "folder-music"),
+            (glib::UserDirectory::Videos, "folder-videos"),
         ] {
             let Some(p) = glib::user_special_dir(dir).filter(|p| p.is_dir()) else { continue };
             let file = gio::File::for_path(&p);
             if first_time(&file) {
                 let label = fileops::base(&file);
-                add(PaneRow { label: &label, icon: themed(icon), target: PaneTarget::Folder { file, pinned: false }, eject: None });
+                add(PaneRow { label: &label, icon: place(icon), target: PaneTarget::Folder { file, pinned: false }, eject: None });
             }
         }
         let trash = gio::File::for_uri("trash:///");
         first_time(&trash);
         add(PaneRow {
             label: "Trash",
-            icon: themed("user-trash-symbolic"),
+            icon: place("user-trash"),
             target: PaneTarget::Folder { file: trash, pinned: false },
             eject: None,
         });
@@ -105,8 +116,8 @@ impl Win {
         if !pins.is_empty() {
             self.pane_section("PINNED");
             for (file, label) in pins {
-                let icon = if file.path().is_some() { "folder-symbolic" } else { "folder-remote-symbolic" };
-                add(PaneRow { label: &label, icon: themed(icon), target: PaneTarget::Folder { file, pinned: true }, eject: None });
+                let icon = if file.path().is_some() { "folder" } else { "folder-remote" };
+                add(PaneRow { label: &label, icon: place(icon), target: PaneTarget::Folder { file, pinned: true }, eject: None });
             }
         }
 
@@ -128,7 +139,7 @@ impl Win {
         first_time(&root);
         add(PaneRow {
             label: "File System",
-            icon: themed("drive-harddisk-symbolic"),
+            icon: place("drive-harddisk"),
             target: PaneTarget::Folder { file: root, pinned: false },
             eject: None,
         });
@@ -140,14 +151,15 @@ impl Win {
             let eject = (mount.can_eject() || mount.can_unmount()).then(|| mount.clone());
             add(PaneRow {
                 label: &mount.name(),
-                icon: mount.symbolic_icon(),
+                icon: if full_colour { mount.icon() } else { mount.symbolic_icon() },
                 target: PaneTarget::Folder { file, pinned: false },
                 eject,
             });
         }
         for vol in self.volume_monitor.volumes() {
             if vol.get_mount().is_none() && vol.can_mount() {
-                add(PaneRow { label: &vol.name(), icon: vol.symbolic_icon(), target: PaneTarget::Volume(vol.clone()), eject: None });
+                let icon = if full_colour { vol.icon() } else { vol.symbolic_icon() };
+                add(PaneRow { label: &vol.name(), icon, target: PaneTarget::Volume(vol.clone()), eject: None });
             }
         }
 
@@ -160,6 +172,18 @@ impl Win {
     pub(super) fn rebuild_all_panes() {
         for w in all_windows() {
             w.build_pane();
+        }
+    }
+
+    /// Draw the file, pane and chat icons again after "Full-colour icons" changed.
+    pub(super) fn redraw_icons(self: &Rc<Self>) {
+        self.cells.redraw_icons();
+        self.build_pane();
+        if self.chats_revealer.reveals_child() {
+            self.refresh_chats();
+        } else {
+            // Refilled when it opens; don't show the old icons until then.
+            clear_box(&self.chats_list);
         }
     }
 
@@ -297,5 +321,21 @@ impl Win {
                 Err(e) => s.show_banner(&format!("Couldn't mount {}: {}", v.name(), e.message()), true),
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn place_icons_follow_the_setting() {
+        let names = |full, name| -> Vec<String> {
+            let icon = place_icon(full, name).downcast::<gio::ThemedIcon>().unwrap();
+            icon.names().iter().map(|n| n.to_string()).collect()
+        };
+        assert_eq!(names(false, "folder-music"), ["folder-music-symbolic", "folder-music"]);
+        assert_eq!(names(true, "folder-music"), ["folder-music", "folder", "folder-music-symbolic", "folder-symbolic"]);
+        assert_eq!(names(true, "user-home"), ["user-home", "user-home-symbolic"]);
     }
 }

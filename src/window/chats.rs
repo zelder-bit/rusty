@@ -254,7 +254,7 @@ impl Win {
         square.add_css_class(kind.css_class());
         square.append(
             &gtk::Image::builder()
-                .gicon(&gio::content_type_get_symbolic_icon(&ctype))
+                .gicon(&content_icon(&ctype))
                 .pixel_size(14)
                 .hexpand(true)
                 .halign(gtk::Align::Center)

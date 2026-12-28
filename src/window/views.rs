@@ -70,6 +70,18 @@ impl Cells {
     fn is_bound_to(&self, widget: &gtk::Widget, uri: &str) -> bool {
         self.0.borrow().get(widget).is_some_and(|c| c.bound_uri == uri)
     }
+
+    /// Draw the icon of every tile and row again. Changing only the icons
+    /// leaves the list alone, so selection and scroll position stay put.
+    pub(super) fn redraw_icons(&self) {
+        for c in self.0.borrow().values() {
+            let Some(it) = c.list_item.upgrade().and_then(|li| li.item()).as_ref().and_then(item_of) else { continue };
+            match &c.parts {
+                Parts::Tile(TileParts { icon, .. }) | Parts::Name(NameParts { icon, .. }) => set_icon(icon, &it),
+                Parts::Text => {}
+            }
+        }
+    }
 }
 
 fn list_item(obj: &glib::Object) -> &gtk::ListItem {
@@ -265,7 +277,7 @@ fn name_widget(li: &gtk::ListItem, weak: &Weak<Win>) -> (gtk::Widget, Parts) {
 }
 
 fn set_icon(img: &gtk::Image, it: &FileItem) {
-    match it.gicon() {
+    match it.gicon(shared().settings.borrow().full_colour_icons) {
         Some(i) => img.set_from_gicon(&i),
         None => img.set_icon_name(Some("text-x-generic-symbolic")),
     }

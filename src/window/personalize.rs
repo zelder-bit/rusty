@@ -1,4 +1,4 @@
-//! The Personalize popover: accent colour, mode, title bar, default app.
+//! The Personalize popover: accent colour, mode, title bar, icons, default app.
 
 use super::*;
 use crate::integration;
@@ -86,6 +86,25 @@ impl Win {
         });
         bx.append(&tb);
 
+        let colour = gtk::CheckButton::builder()
+            .label("Full-colour icons")
+            .tooltip_text("Show folders, files and drives in your icon theme's own colours")
+            .active(shared().settings.borrow().full_colour_icons)
+            .build();
+        colour.connect_toggled(|c| {
+            let sh = shared();
+            // Also reached when the box is set to match another window's, below.
+            if c.is_active() == sh.settings.borrow().full_colour_icons {
+                return;
+            }
+            sh.settings.borrow_mut().full_colour_icons = c.is_active();
+            sh.settings.borrow().save();
+            for w in all_windows() {
+                w.redraw_icons();
+            }
+        });
+        bx.append(&colour);
+
         let dialogs = gtk::CheckButton::builder()
             .label("Use Rusty for other apps' file dialogs")
             .tooltip_text("Choosing a file or a place to save in another app opens Rusty. Apps that draw their own dialogs keep them.")
@@ -138,6 +157,7 @@ impl Win {
         pop.set_child(Some(&scroll));
         pop.connect_show(glib::clone!(#[strong] weak, move |_| {
             dialogs.set_active(integration::has_file_dialogs());
+            colour.set_active(shared().settings.borrow().full_colour_icons);
             if let Some(s) = weak.upgrade() {
                 s.mark_swatches();
             }
