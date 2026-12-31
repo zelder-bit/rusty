@@ -18,12 +18,13 @@ pub enum Mode {
     Retro,
     BubbleWrap,
     Pinball,
+    Doughnut,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 8] = [
+    pub const ALL: [Mode; 9] = [
         Mode::System, Mode::Light, Mode::Dark, Mode::Aero, Mode::Blocks, Mode::Retro, Mode::BubbleWrap,
-        Mode::Pinball,
+        Mode::Pinball, Mode::Doughnut,
     ];
 
     pub fn label(self) -> &'static str {
@@ -36,6 +37,7 @@ impl Mode {
             Mode::Retro => "Retro",
             Mode::BubbleWrap => "Bubble Wrap",
             Mode::Pinball => "Pinball",
+            Mode::Doughnut => "Doughnut",
         }
     }
 
@@ -44,7 +46,7 @@ impl Mode {
         match self {
             Mode::System => None,
             Mode::Dark | Mode::Blocks | Mode::Pinball => Some(true),
-            Mode::Light | Mode::Aero | Mode::Retro | Mode::BubbleWrap => Some(false),
+            Mode::Light | Mode::Aero | Mode::Retro | Mode::BubbleWrap | Mode::Doughnut => Some(false),
         }
     }
 }
