@@ -102,6 +102,7 @@ rusty/
 │   ├── blocks.rs           Blocks mode: the pixel font and the generated voxel textures
 │   ├── packing.rs          Bubble Wrap mode's generated art
 │   ├── pinball.rs          Pinball mode's generated art and dot-matrix font
+│   ├── doughnut.rs         Doughnut mode's generated art
 │   ├── markdown.rs         light Markdown (AI answers) as Pango markup
 │   ├── net.rs              downloads with curl, SHA-256 checksums, job progress
 │   ├── updates.rs          updates: asks GitHub for the latest release and installs it
@@ -153,6 +154,7 @@ rusty/
 │   ├── retro.css           extra rules for Retro mode
 │   ├── bubblewrap.css      extra rules for Bubble Wrap mode
 │   ├── pinball.css         extra rules for Pinball mode
+│   ├── doughnut.css        extra rules for Doughnut mode
 │   ├── rusty.desktop.in    the menu entry (installed as rusty.desktop)
 │   ├── rusty-helper.desktop.in   the XFCE "preferred file manager" entry
 │   ├── icons/rusty.svg     the rusted-folder app icon
@@ -625,6 +627,7 @@ pub enum Mode {
     Retro,
     BubbleWrap,
     Pinball,
+    Doughnut,
 }
 ```
 
@@ -644,6 +647,7 @@ Using an enum instead of a string means a typo such as `Mode::Areo` is a compile
             Mode::Retro => "Retro",
             Mode::BubbleWrap => "Bubble Wrap",
             Mode::Pinball => "Pinball",
+            Mode::Doughnut => "Doughnut",
         }
     }
 ```
@@ -656,7 +660,7 @@ Using an enum instead of a string means a typo such as `Mode::Areo` is a compile
         match self {
             Mode::System => None,
             Mode::Dark | Mode::Blocks | Mode::Pinball => Some(true),
-            Mode::Light | Mode::Aero | Mode::Retro | Mode::BubbleWrap => Some(false),
+            Mode::Light | Mode::Aero | Mode::Retro | Mode::BubbleWrap | Mode::Doughnut => Some(false),
         }
     }
 ```
@@ -2158,8 +2162,8 @@ The AI results and the AI Settings use `ScrollDialog`, a larger scrollable dialo
 
 The button with four little squares opens the Personalize popover:
 
-* **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In System theme, Light and Dark mode, Theme means your theme's selection colour; the other modes bring their own (Aero's sky blue, Blocks' moss green, Retro's navy, Bubble Wrap's and Pinball's reds). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
-* **Mode**: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap, Pinball.
+* **Accent colour**: **Theme**, or one of ten fixed colours (Cobalt, Teal, Emerald, Lime, Amber, Ember, Crimson, Magenta, Violet, Steel). In System theme, Light and Dark mode, Theme means your theme's selection colour; the other modes bring their own (Aero's sky blue, Blocks' moss green, Retro's navy, Bubble Wrap's and Pinball's reds, Doughnut's strawberry pink). The Theme swatch is painted in whichever colour it would apply, and its tooltip says which.
+* **Mode**: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap, Pinball, Doughnut.
 * **Use the system title bar** (applies to new windows).
 * **Full-colour icons**, off by default: files, folders, places and drives use the icon theme's colour icons instead of the one-colour ones. It applies to every open window at once (`Win::redraw_icons` in `pane.rs`). Buttons keep their one-colour icons.
 * **Make Rusty my default file manager**, which calls `integration::make_default` and shows the result in the banner.
@@ -2241,6 +2245,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Retro => format!("{TEMPLATE}\n{FIXED}\n{RETRO}"),
         Mode::BubbleWrap => format!("{TEMPLATE}\n{FIXED}\n{BUBBLE_WRAP}"),
         Mode::Pinball => format!("{TEMPLATE}\n{FIXED}\n{PINBALL}"),
+        Mode::Doughnut => format!("{TEMPLATE}\n{FIXED}\n{DOUGHNUT}"),
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
@@ -2407,6 +2412,20 @@ The glow is painted on `.tile-wrap`, the empty sheet that lies over each tile's 
 The bumpers are a single `radial-gradient` in the accent colour, so picking another accent recolours them. `pinball.rs` draws only what CSS can't: the flippers, the star on the bumper caps, the ribs of the lamp lenses, the bulbs round the sign, and the TILT that appears next to error messages. It uses the same cache as Bubble Wrap's art (`packing::write_art`).
 
 The folder name is on a dot-matrix display. Its font is Pixelify Sans with every pixel turned into a round dot, made by `data/fonts/dotmatrix.py`; you only need that script to rebuild the font.
+
+### Doughnut mode: `doughnut.rs` and `doughnut.css`
+
+Icing covers the toolbar and the folder name and drips over the dough below and the chocolate pane beside it. Folders are ring doughnuts with sprinkles, and files are filled doughnuts in a flavour per type. Select one and it has a bite taken out of it; a thumbnail loses a corner instead, which is what the `has-thumb` class on a tile is for. An empty folder has only crumbs in it.
+
+The icing has to follow the accent colour, but a PNG can't change colour. So `doughnut.rs` draws stencils: dough, shadows, highlights and sprinkles are painted, and the icing is left see-through. CSS puts the colour behind it:
+
+```css
+background-image:
+  url("file://@@doughnut@@/filled.png"),
+  radial-gradient(circle at 50% 52px, currentColor 0px, currentColor 43px, rgba(255,248,234,0) 44px);
+```
+
+`currentColor` is the tile's `color`, so each flavour is a single `color:` rule. Stencils only blend in if the paper, dough and chocolate colours are the same in both files, and a test checks that they are.
 
 ---
 
@@ -3125,6 +3144,7 @@ mod tests {
 | `roundtrip` | `settings.rs` | settings survive saving and loading |
 | `no_tokens_left` | `style.rs` | every mode's CSS has all its `@@tokens@@` filled in |
 | `stylesheet_and_art_agree` | `pinball.rs` | Pinball's stylesheet and its drawn pictures match up |
+| `stylesheet_and_art_agree`, `drips_repeat_at_their_width` | `doughnut.rs` | the same for Doughnut, and that the colours they share are equal; the icing's drips join up |
 | `theme_swatch_previews_the_applied_accent` | `style.rs` | the "Theme" accent swatch shows the colour picking it applies, in every mode |
 | `parses_clipboard_formats` | `window/clipboard.rs` | both clipboard formats, `cut` vs `copy`, comments |
 | `textures_have_the_right_size` | `blocks.rs` | every generated texture has the right number of pixels |

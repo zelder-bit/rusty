@@ -84,7 +84,7 @@ fn render_png(w: i32, h: i32, paint: Paint) -> Option<Vec<u8>> {
 }
 
 /// Deterministic noise in 0.0..1.0.
-fn noise(x: i64, y: i64, seed: u32) -> f64 {
+pub(crate) fn noise(x: i64, y: i64, seed: u32) -> f64 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);

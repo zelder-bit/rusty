@@ -1,0 +1,247 @@
+/* ==========================================================================
+   Doughnut mode: icing poured over the toolbar and the folder name, running
+   down over the dough below and a chocolate-glazed side pane. Folders are
+   ring doughnuts with sprinkles, files are filled ones in a flavour per type,
+   and whatever is selected has a bite taken out of it.
+   Appended after style.css, so these rules win where they overlap.
+   The art is drawn by src/doughnut.rs into @@doughnut@@ with the icing left
+   see-through, so its colour comes from here and follows the accent.
+   ========================================================================== */
+
+/* Rounded shapes carry `window.rusty` to outrank style.css's square corners. */
+@define-color dn_paper #fff8ea;
+@define-color dn_dough #f1cf9b;
+@define-color dn_chocolate #4a2618;
+@define-color dn_ink #3b1d12;
+@define-color dn_crust #c98a45;
+@define-color dn_cream #ffeed6;
+@define-color dn_on_accent @@on_accent@@;
+/* Any accent, let down with sugar until dark text reads on it */
+@define-color dn_icing mix(@rusty_accent, #ffffff, 0.52);
+@define-color dn_icing_light mix(@rusty_accent, #ffffff, 0.72);
+
+/* ---------- the icing: toolbar and folder name ---------- */
+window.rusty { background-color: @dn_icing; }
+window.rusty headerbar { background-color: @dn_icing; color: @dn_ink; min-height: 50px; }
+.main {
+  background-color: @dn_icing;
+  background-image: url("file://@@doughnut@@/sprinkles.png");
+  background-repeat: no-repeat;
+  background-position: 100% 0;
+  background-size: 360px 90px;
+}
+window.rusty headerbar button { color: @dn_ink; border-radius: 999px; }
+window.rusty headerbar button:hover { background-color: @dn_icing_light; }
+window.rusty headerbar button:disabled { color: @dn_ink; }
+window.rusty headerbar button:checked { background-color: @dn_chocolate; color: @dn_cream; }
+window.rusty headerbar button:checked .persona-dot { background-color: @dn_cream; }
+window.rusty .persona-dot { border-radius: 999px; }
+
+/* Back, Forward, Up, Home: little rings with the arrow in the hole */
+window.rusty headerbar button.nav {
+  border: 4px solid @dn_crust;
+  background-color: @dn_paper;
+  color: @dn_ink;
+  min-width: 26px; min-height: 26px;
+  box-shadow: 0 2px 3px rgba(74,38,24,0.35);
+}
+window.rusty headerbar button.nav:hover { background-color: @dn_chocolate; border-color: @dn_crust; color: @dn_cream; }
+window.rusty headerbar button.nav:disabled { border-color: @dn_crust; opacity: 0.5; }
+
+.heading { font-weight: 800; font-size: 34px; color: @dn_ink; }
+.crumbs button, .crumbs .sep { color: @dn_ink; }
+.crumbs button:hover { color: @dn_ink; text-decoration: underline; }
+window.rusty .crumbs entry, window.rusty .searchbar entry, window.rusty-dialog entry, window.rusty .picker-bar entry {
+  border: 2px solid @dn_crust;
+  border-radius: 999px;
+  padding: 0 14px;
+}
+.crumbs entry:focus-within, .searchbar entry:focus-within,
+window.rusty-dialog entry:focus-within, window.rusty .picker-bar entry:focus-within { border-color: @dn_chocolate; }
+window.rusty .searchbar button.ai-search { background-color: @dn_paper; color: @dn_ink; border-radius: 999px; }
+
+/* ---------- side pane: chocolate glaze ---------- */
+.pane {
+  background-color: @dn_chocolate;
+  background-image:
+    url("file://@@doughnut@@/drip-chocolate.png"),
+    linear-gradient(@dn_icing, @dn_icing),
+    url("file://@@doughnut@@/sprinkles-pile.png");
+  background-repeat: no-repeat;
+  background-position: 0 0, 0 0, 0 100%;
+  background-size: 524px 48px, 100% 44px, 220px 90px;
+  color: @dn_cream;
+  padding-top: 40px;
+  padding-bottom: 64px;
+}
+.pane-header { padding-top: 4px; }
+.pane-title { font-weight: 800; color: @dn_cream; }
+.pane-section { color: @dn_dough; }
+window.rusty .pane button { color: @dn_cream; border-radius: 999px; }
+.pane button:hover { background-color: rgba(255,238,214,0.13); }
+window.rusty .pane-icon {
+  border-radius: 999px;
+  background-color: @dn_icing;
+  box-shadow: inset 0 0 0 3px @dn_crust;
+}
+.pane-icon image { color: @dn_ink; }
+window.rusty .pane button.active { background-color: @dn_icing; color: @dn_ink; }
+.pane button.active .pane-icon { background-color: @dn_paper; }
+
+/* ---------- the dough, with the icing running down over it ---------- */
+.view {
+  background-color: @dn_dough;
+  background-image: url("file://@@doughnut@@/drip-dough.png"), linear-gradient(@dn_icing, @dn_icing);
+  background-repeat: no-repeat;
+  background-position: 0 0, 0 0;
+  background-size: 3930px 48px, 100% 44px;
+  padding-top: 40px;
+}
+.empty-label {
+  color: @dn_ink;
+  font-weight: 700;
+  background-image: url("file://@@doughnut@@/crumbs.png");
+  background-repeat: no-repeat;
+  background-position: 50% 50%;
+  background-size: 200px 100px;
+  padding-bottom: 130px;
+}
+
+/* ---------- tiles: a doughnut each, on a square of paper ----------
+   `color` is the icing; the icon and labels set their own. The gradient is a
+   disc a little smaller than the dough drawn over it. */
+gridview.tiles > child { padding: 5px; }
+window.rusty .tile {
+  border-radius: 14px;
+  background-color: @dn_paper;
+  background-image:
+    url("file://@@doughnut@@/filled.png"),
+    radial-gradient(circle at 50% 52px, currentColor 0px, currentColor 43px, rgba(255,248,234,0) 44px);
+  background-repeat: no-repeat;
+  background-position: 50% 0, 0 0;
+  background-size: 104px 104px, 100% 100%;
+  box-shadow: 0 2px 4px rgba(74,38,24,0.28);
+}
+window.rusty .tile.kind-folder {
+  background-image:
+    url("file://@@doughnut@@/ring.png"),
+    radial-gradient(circle at 50% 52px, currentColor 0px, currentColor 43px, rgba(255,248,234,0) 44px);
+  color: @dn_icing;
+}
+.tile .tile-icon { color: white; transform: translateY(-5px) scale(0.8); -gtk-icon-shadow: 0 1px 2px rgba(59,29,18,0.45); }
+.tile.kind-folder .tile-icon { color: @dn_ink; transform: translateY(-5px) scale(0.52); -gtk-icon-shadow: none; }
+.tile .tile-name { color: @dn_ink; padding: 1px 8px 2px 8px; margin: 0 4px 5px 4px; }
+window.rusty .tile .tile-name { background-image: linear-gradient(rgba(255,248,234,0.75), rgba(255,248,234,0.95) 6px); border-radius: 9px; }
+.tile .tile-meta { color: #6d4632; }
+window.rusty .tile .tile-meta { background-color: rgba(255,248,234,0.85); border-radius: 999px; padding: 1px 6px; margin: 4px 4px 0 0; }
+
+/* Flavours */
+.tile.kind-image, .square-icon.kind-image { color: #4f7f35; }               /* pistachio */
+.tile.kind-video, .square-icon.kind-video { color: #b3243c; }               /* raspberry */
+.tile.kind-audio, .square-icon.kind-audio { color: #bf5a12; }               /* orange */
+.tile.kind-document, .square-icon.kind-document { color: #4660b5; }         /* blueberry */
+.tile.kind-spreadsheet, .square-icon.kind-spreadsheet { color: #25806a; }   /* mint */
+.tile.kind-presentation, .square-icon.kind-presentation { color: #a8591b; } /* caramel */
+.tile.kind-pdf, .square-icon.kind-pdf { color: #951b2b; }                   /* cherry */
+.tile.kind-archive, .square-icon.kind-archive { color: #6b3e26; }           /* chocolate */
+.tile.kind-code, .square-icon.kind-code { color: #3a2a33; }                 /* liquorice */
+.tile.kind-text, .square-icon.kind-text { color: #75599f; }                 /* lavender */
+.tile.kind-executable, .square-icon.kind-executable { color: #8a3a9c; }     /* ube */
+.tile.kind-other, .square-icon.kind-other { color: #86643f; }               /* maple */
+
+window.rusty gridview.tiles > child:hover .tile { box-shadow: 0 0 0 2px @dn_crust, 0 4px 8px rgba(74,38,24,0.35); }
+/* Selected: somebody had a bite */
+window.rusty gridview.tiles > child:selected .tile { box-shadow: 0 0 0 4px @rusty_accent, 0 4px 9px rgba(74,38,24,0.4); }
+window.rusty gridview.tiles > child:selected .tile .tile-wrap {
+  background-image: url("file://@@doughnut@@/bite.png");
+  background-repeat: no-repeat;
+  background-position: 50% 0;
+  background-size: 104px 104px;
+}
+window.rusty gridview.tiles > child:selected .tile.has-thumb .tile-wrap {
+  background-image: url("file://@@doughnut@@/bite-corner.png");
+  background-position: 100% 0;
+  background-size: 60px 60px;
+}
+window.rusty gridview.tiles > child:selected .tile .tile-name { background-color: @rusty_accent; background-image: none; color: @dn_on_accent; }
+gridview.tiles > child:focus-visible .tile { outline-color: @dn_ink; }
+
+/* ---------- details list ---------- */
+columnview.details header button { color: @dn_ink; border-bottom: 2px solid @dn_crust; }
+window.rusty columnview.details > listview > row { border-radius: 14px; }
+columnview.details .dim { padding-right: 10px; } /* sizes clear the rounded end */
+columnview.details > listview > row:hover { background-color: rgba(255,248,234,0.55); }
+columnview.details > listview > row:selected { background-color: @rusty_accent; color: @dn_on_accent; }
+columnview.details > listview > row:selected .dim { color: @dn_on_accent; }
+window.rusty .square-icon {
+  background-color: transparent;
+  background-image: radial-gradient(circle at 50% 50%, currentColor 0px, currentColor 11px, @dn_crust 12px, @dn_crust 14px, rgba(201,138,69,0) 14.5px);
+}
+.square-icon.kind-folder { color: @dn_icing; }
+.square-icon image, columnview.details > listview > row:selected .square-icon image { color: white; }
+.square-icon.kind-folder image, columnview.details > listview > row:selected .square-icon.kind-folder image { color: @dn_ink; }
+.square-icon image { transform: scale(0.85); }
+
+/* ---------- status bar: the side of a doughnut, with its pale line ---------- */
+.statusbar {
+  background-image: linear-gradient(#dda65f, #f3d5a4 35%, #f3d5a4 65%, #dda65f);
+  color: @dn_ink;
+  font-weight: 600;
+  border-top: 1px solid @dn_crust;
+}
+.picker-bar { background-color: @dn_dough; border-top: 1px solid @dn_crust; }
+.banner { color: @dn_on_accent; }
+.banner.error { background-color: #951b2b; color: white; }
+
+/* ---------- popovers & dialogs ---------- */
+window.rusty popover > contents { border: 2px solid @dn_crust; border-radius: 16px; }
+window.rusty popover modelbutton { border-radius: 999px; margin: 0 6px; padding: 6px 12px; }
+popover modelbutton:hover, popover.menu modelbutton:hover, popover.menu modelbutton:selected {
+  background-color: @rusty_accent;
+  color: @dn_on_accent;
+}
+popover.completions listview > row:selected { color: @dn_on_accent; }
+.settings-title, window.rusty-dialog .dialog-title { font-weight: 800; }
+window.rusty .swatch { border-radius: 999px; }
+window.rusty .swatch.chosen { box-shadow: inset 0 0 0 3px @dn_paper, 0 0 0 2px @dn_ink; }
+window.rusty .settings-box button:not(.swatch),
+window.rusty-dialog button, window.rusty .picker-bar button {
+  background-color: @dn_cream;
+  color: @dn_ink;
+  border: 2px solid @dn_crust;
+  border-radius: 999px;
+}
+window.rusty .settings-box button:not(.swatch):hover,
+window.rusty-dialog button:hover, window.rusty .picker-bar button:hover { background-color: @dn_icing_light; }
+window.rusty .settings-box button:not(.swatch):checked,
+window.rusty-dialog button.suggested, window.rusty .picker-bar button.suggested {
+  background-color: @rusty_accent;
+  color: @dn_on_accent;
+}
+window.rusty-dialog button.suggested:hover, window.rusty .picker-bar button.suggested:hover { background-color: shade(@rusty_accent, 1.08); }
+window.rusty-dialog button.destructive { background-color: #951b2b; color: white; }
+window.rusty-dialog { background-color: @dn_paper; border-top: 10px solid @dn_icing; }
+window.rusty-dialog checkbutton check, popover checkbutton check,
+popover modelbutton check, popover modelbutton radio { border: 1px solid @dn_ink; }
+window.rusty-dialog.ai-dialog list.ai-results > row:hover,
+window.rusty-dialog.ai-dialog list.ai-results > row:selected,
+window.rusty-dialog.ai-dialog list.ai-results > row:hover .dialog-body,
+window.rusty-dialog.ai-dialog list.ai-results > row:selected .dialog-body { color: @dn_on_accent; }
+tooltip { background-color: @dn_chocolate; color: @dn_cream; }
+
+/* A sprinkle */
+window.rusty scrollbar slider { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: @rusty_accent; }
+
+/* ---------- recent chats ---------- */
+.chats-panel { border-left-color: @dn_icing; border-right-color: @dn_crust; }
+.chats-title { font-weight: 800; }
+window.rusty button.chat-resume { color: @dn_on_accent; border-radius: 999px; }
+window.rusty .chat-tag { color: @dn_ink; border-color: @dn_crust; border-radius: 999px; }
+button.chat-more { color: @dn_ink; }
+
+/* ---------- smart drop: a doughnut hole, iced while hovered ---------- */
+window.rusty .smart-drop { border-color: @dn_crust; border-radius: 999px; padding-left: 22px; padding-right: 26px; }
+.smart-drop .smart-drop-glyph { color: @dn_ink; }
+.smart-drop:drop(active) { background-color: @dn_icing; border-color: @dn_crust; color: @dn_ink; }
+.smart-drop:drop(active) .smart-drop-glyph,
+.smart-drop:drop(active) .smart-drop-hint { color: @dn_ink; }

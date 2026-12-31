@@ -10,6 +10,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 <img src="docs/screenshot-blocks.png" width="49%" alt="Blocks mode">
 <img src="docs/screenshot-retro.png" width="49%" alt="Retro mode">
 <img src="docs/screenshot-pinball.png" width="49%" alt="Pinball mode">
+<img src="docs/screenshot-doughnut.png" width="49%" alt="Doughnut mode">
 </p>
 
 ## Features
@@ -21,7 +22,7 @@ A flat, tile-based file manager for the XFCE desktop, written in Rust with GTK 4
 - **Properties** (Alt+Enter): size, dates, what a folder holds, the app a type opens with, and permissions, including **Allow running this file as a program**
 - **Run AppImages and programs** by opening them. Rusty asks before allowing a new download to run, and AppImages start even without FUSE set up. Scripts open as text, with **Run** and **Run in Terminal** in the right-click menu
 - **Filter as you type**, live refresh, typed locations (`~/…`, `smb://…`, `sftp://…`) with autocomplete for folders
-- **Personalize**: an accent colour and eight modes: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap and Pinball. **Full-colour icons** draws files, folders and drives in your icon theme's own colours
+- **Personalize**: an accent colour and nine modes: System theme, Light, Dark, Aero, Blocks, Retro, Bubble Wrap, Pinball and Doughnut. **Full-colour icons** draws files, folders and drives in your icon theme's own colours
 - **XFCE integration**: shows up in *Default Applications*, and opens for "Show in folder" from Firefox, Chromium and Flatpak apps
 - **Open and save dialogs** (optional): choose files for other apps in Rusty, with your tiles, pane and mode
 - **Updates itself** from GitHub releases (daily check, can be turned off)

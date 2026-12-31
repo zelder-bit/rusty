@@ -12,6 +12,7 @@ const BLOCKS: &str = include_str!("../data/blocks.css");
 const RETRO: &str = include_str!("../data/retro.css");
 const BUBBLE_WRAP: &str = include_str!("../data/bubblewrap.css");
 const PINBALL: &str = include_str!("../data/pinball.css");
+const DOUGHNUT: &str = include_str!("../data/doughnut.css");
 const FIXED: &str = include_str!("../data/fixed.css");
 
 pub const ACCENTS: &[(&str, &str)] = &[
@@ -133,6 +134,18 @@ impl Mode {
                 border: "rgba(255,241,208,0.24)",
                 theme_accent: "#d4242c",
             },
+            // Icing over dough, a chocolate-glazed pane, and a doughnut for
+            // every file and folder; data/doughnut.css.
+            Mode::Doughnut => Palette {
+                bg: "#fff8ea",
+                fg: "#3b1d12",
+                fg_dim: "#6d4632",
+                pane_bg: "#4a2618",
+                surface: "#fff8ea",
+                hover: "rgba(74,38,24,0.09)",
+                border: "rgba(74,38,24,0.25)",
+                theme_accent: "#d6336c",
+            },
         }
     }
 }
@@ -157,6 +170,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         Mode::Retro => format!("{TEMPLATE}\n{FIXED}\n{RETRO}"),
         Mode::BubbleWrap => format!("{TEMPLATE}\n{FIXED}\n{BUBBLE_WRAP}"),
         Mode::Pinball => format!("{TEMPLATE}\n{FIXED}\n{PINBALL}"),
+        Mode::Doughnut => format!("{TEMPLATE}\n{FIXED}\n{DOUGHNUT}"),
         Mode::Light | Mode::Dark => format!("{TEMPLATE}\n{FIXED}"),
     };
     css.replace("@@accent@@", accent)
@@ -173,6 +187,7 @@ pub fn build_css(accent: &Accent, mode: Mode) -> String {
         .replace("@@pixel_font@@", crate::blocks::FONT_FAMILY)
         .replace("@@dot_font@@", crate::pinball::FONT_FAMILY)
         .replace("@@pin@@", &crate::pinball::texture_dir().to_string_lossy())
+        .replace("@@doughnut@@", &crate::doughnut::texture_dir().to_string_lossy())
         .replace("@@wrap@@", &crate::packing::texture_dir().to_string_lossy())
         .replace("@@aero_bg@@", &crate::aero::background_path().to_string_lossy())
 }

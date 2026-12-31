@@ -287,6 +287,10 @@ fn show_thumb(p: &TileParts, tex: Option<&gdk::Texture>) {
     let has = tex.is_some();
     p.pic.set_paintable(tex);
     p.pic.set_visible(has);
+    // Lets a mode dress a thumbnail differently from an icon.
+    if let Some(tile) = p.pic.parent() {
+        if has { tile.add_css_class("has-thumb") } else { tile.remove_css_class("has-thumb") }
+    }
     p.icon.set_visible(!has);
     p.meta.set_visible(!has);
     if has {

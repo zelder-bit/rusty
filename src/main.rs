@@ -8,6 +8,7 @@ mod chats;
 mod dbus;
 mod desktop;
 mod dialog;
+mod doughnut;
 mod fileops;
 mod integration;
 mod launch;
@@ -245,6 +246,7 @@ fn main() -> glib::ExitCode {
         aero::write_background();
         packing::write_textures();
         pinball::write_textures();
+        doughnut::write_textures();
         install_icon();
         {
             let s = sh.settings.borrow();
